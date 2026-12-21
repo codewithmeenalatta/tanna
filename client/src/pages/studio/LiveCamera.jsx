@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { Camera, CameraOff, Download, FlipHorizontal2, Loader2 } from 'lucide-react';
+import { Camera, CameraOff, Download, FlipHorizontal2, Loader2, Sparkles } from 'lucide-react';
 import { post, errorMessage, assetUrl } from '../../lib/api';
 import { DEFAULT_ANCHORS, defaultPose, drawGarment, loadImage, poseFromLandmarks, smoothPose } from '../../lib/overlay';
 import { getPoseLandmarker } from '../../lib/pose';
@@ -22,7 +22,14 @@ const ERROR_KEYS = {
 /** Frames without a body before the garment is hidden and the "step back" hint shows. */
 const LOST_AFTER_FRAMES = 12;
 
-export default function LiveCamera({ dress, adjustments }) {
+/** Crops the middle 3:4 of a frame (the area the stage shows). */
+function crop34(width, height) {
+  const w = Math.min(width, Math.round((height * 3) / 4));
+  const h = Math.min(height, Math.round((w * 4) / 3));
+  return { w, h, x: Math.round((width - w) / 2), y: Math.round((height - h) / 2) };
+}
+
+export default function LiveCamera({ dress, adjustments, aiEnabled = false, onAiCapture }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const toast = useToast();
@@ -189,17 +196,41 @@ export default function LiveCamera({ dress, adjustments }) {
   // Release the camera when leaving the studio or switching modes.
   useEffect(() => () => stop(), [stop]);
 
+  /**
+   * Sends the camera frame itself (no drawn outfit) to the AI photo try-on. The frame keeps the
+   * mirror setting, so the result faces the same way as the preview.
+   */
+  const captureForAi = () => {
+    const video = videoRef.current;
+    if (!video?.videoWidth || !onAiCapture) return;
+    const { w, h, x, y } = crop34(video.videoWidth, video.videoHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (mirrorRef.current) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, x, y, w, h, 0, 0, w, h);
+    canvas.toBlob(
+      (blob) => {
+        if (blob) onAiCapture(new File([blob], 'camera-frame.jpg', { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.92,
+    );
+  };
+
   const takeSnapshot = () => {
     const source = canvasRef.current;
     if (!source?.width) return;
     // Keep the 3:4 area the stage shows, not the full (usually wider) camera frame.
-    const { width: w, height: h } = source;
-    const cropW = Math.min(w, Math.round((h * 3) / 4));
-    const cropH = Math.min(h, Math.round((cropW * 4) / 3));
+    const { w: cropW, h: cropH, x, y } = crop34(source.width, source.height);
     const canvas = document.createElement('canvas');
     canvas.width = cropW;
     canvas.height = cropH;
-    canvas.getContext('2d').drawImage(source, (w - cropW) / 2, (h - cropH) / 2, cropW, cropH, 0, 0, cropW, cropH);
+    canvas.getContext('2d').drawImage(source, x, y, cropW, cropH, 0, 0, cropW, cropH);
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
@@ -291,8 +322,25 @@ export default function LiveCamera({ dress, adjustments }) {
         )}
       </div>
 
+      {aiEnabled && (
+        <div className="mt-4">
+          {user ? (
+            <button type="button" onClick={captureForAi} disabled={!running} className="btn btn-primary w-full sm:w-auto">
+              <Sparkles className="size-4" aria-hidden />
+              {t('studio.live.captureAi')}
+            </button>
+          ) : (
+            <Link to={`/login?next=${encodeURIComponent(`/studio?dress=${dress?.slug ?? ''}&mode=live`)}`} className="btn btn-primary w-full sm:w-auto">
+              <Sparkles className="size-4" aria-hidden />
+              {t('studio.live.signInForAi')}
+            </Link>
+          )}
+          <p className="mt-2 text-sm text-taupe">{t('studio.live.captureAiHint')}</p>
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={takeSnapshot} disabled={!running} className="btn btn-primary">
+        <button type="button" onClick={takeSnapshot} disabled={!running} className={aiEnabled ? 'btn btn-outline' : 'btn btn-primary'}>
           <Camera className="size-4" aria-hidden />
           {t('studio.live.snapshot')}
         </button>

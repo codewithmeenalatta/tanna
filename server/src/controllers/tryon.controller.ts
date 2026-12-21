@@ -9,7 +9,8 @@ import { TryOnLook, type ITryOnLook } from '../models/TryOnLook';
 import { User } from '../models/User';
 import { creditSummary, logCredit, refreshCreditPeriod, releaseCredit, reserveCredit, type CreditSource } from '../services/credits';
 import { removeUpload, saveJpeg, writeUpload } from '../services/storage';
-import { engineStatus, runPhotoTryOn } from '../services/tryon/engine';
+import { cropPersonForAi, currentPhotoEngine, engineStatus, runPhotoTryOn } from '../services/tryon/engine';
+import { failStaleLook, STALE_AFTER_MS, startPhotoJob } from '../services/tryon/jobs';
 import { parseAdjustments, parsePose } from '../services/tryon/fit';
 import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
@@ -58,6 +59,7 @@ export async function photoTryOn(req: Request, res: Response) {
     });
   }
 
+  const engine = await currentPhotoEngine();
   const source: CreditSource | null = await reserveCredit(user._id);
   if (!source) {
     throw new ApiError(
@@ -66,6 +68,47 @@ export async function photoTryOn(req: Request, res: Response) {
     );
   }
 
+  // AI engines: crop to 3:4, answer at once, and render in the background (the studio polls the look).
+  if (engine !== 'smartfit') {
+    let look: InstanceType<typeof TryOnLook>;
+    let crop: Awaited<ReturnType<typeof cropPersonForAi>>;
+    try {
+      crop = await cropPersonForAi(person.data, pose);
+      const personUrl = await writeUpload('people', `${randomId()}.jpg`, crop.data);
+      look = await TryOnLook.create({
+        user: user._id,
+        dress: dress._id,
+        mode: 'photo',
+        engine,
+        personImageUrl: personUrl,
+        status: 'processing',
+        creditsCharged: 1,
+        creditSource: source,
+        adjustments: adjust,
+        progress: { phase: 'connecting', model: '', attempt: 1, queuePosition: null, queueSize: null, etaSec: null },
+      });
+    } catch (err) {
+      await releaseCredit(user._id, source);
+      throw err;
+    }
+    startPhotoJob({
+      lookId: look._id,
+      userId: user._id,
+      creditSource: source,
+      engine,
+      dress,
+      person: crop.data,
+      width: crop.width,
+      height: crop.height,
+      pose,
+      adjust,
+    });
+    const fresh = (await User.findById(user._id)) ?? user;
+    const populated = await TryOnLook.findById(look._id).populate('dress', LOOK_DRESS_FIELDS).lean();
+    return ok(res, { look: populated, credits: creditSummary(fresh) }, 202, 'Your try-on is being made.');
+  }
+
+  // Smart Pose-Fit is quick, so it is made right away.
   const started = Date.now();
   let look: InstanceType<typeof TryOnLook> | null = null;
   try {
@@ -78,11 +121,12 @@ export async function photoTryOn(req: Request, res: Response) {
       personImageUrl: personUrl,
       status: 'processing',
       creditsCharged: 1,
+      creditSource: source,
       adjustments: adjust,
     });
-    const result = await runPhotoTryOn({ person: person.data, width: person.info.width, height: person.info.height, dress, pose, adjust });
+    const result = await runPhotoTryOn({ person: person.data, width: person.info.width, height: person.info.height, dress, pose, adjust }, 'smartfit');
     const resultUrl = await writeUpload('results', `${randomId()}.jpg`, result.image);
-    look.set({ engine: result.engine, usedFallback: result.usedFallback, resultImageUrl: resultUrl, status: 'done', durationMs: Date.now() - started });
+    look.set({ engine: result.engine, resultImageUrl: resultUrl, status: 'done', durationMs: Date.now() - started });
     await look.save();
     await Promise.all([
       logCredit({ user: user._id, kind: 'use', amount: -1, reason: `Photo try-on: ${dress.name}`, look: look._id }),
@@ -93,7 +137,7 @@ export async function photoTryOn(req: Request, res: Response) {
     const message = err instanceof Error ? err.message : String(err);
     console.error('[tryon] photo try-on failed:', message);
     if (look) {
-      look.set({ status: 'failed', error: message.slice(0, 500), creditsCharged: 0, durationMs: Date.now() - started });
+      look.set({ status: 'failed', errorCode: 'failed', error: message.slice(0, 500), creditsCharged: 0, durationMs: Date.now() - started });
       await look.save();
     }
     if (err instanceof ApiError) throw err;
@@ -103,6 +147,21 @@ export async function photoTryOn(req: Request, res: Response) {
   const fresh = (await User.findById(user._id)) ?? user;
   const populated = await TryOnLook.findById(look._id).populate('dress', LOOK_DRESS_FIELDS).lean();
   return created(res, { look: populated, credits: creditSummary(fresh) });
+}
+
+/** One of the shopper's looks. The studio polls this while an AI render is in progress. */
+export async function getLook(req: Request, res: Response) {
+  const user = currentUser(req);
+  const id = String(req.params.id ?? '');
+  if (!isValidObjectId(id)) throw ApiError.notFound('Look not found.');
+  let look = await TryOnLook.findOne({ _id: id, user: user._id }).populate('dress', LOOK_DRESS_FIELDS).lean();
+  if (!look) throw ApiError.notFound('Look not found.');
+  if (look.status === 'processing' && Date.now() - new Date(look.updatedAt).getTime() > STALE_AFTER_MS) {
+    await failStaleLook(look._id);
+    look = (await TryOnLook.findById(look._id).populate('dress', LOOK_DRESS_FIELDS).lean()) ?? look;
+  }
+  const fresh = (await User.findById(user._id)) ?? user;
+  return ok(res, { look, credits: creditSummary(fresh) });
 }
 
 /** Saves a frame captured from the live camera (free, unlimited). */

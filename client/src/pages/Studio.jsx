@@ -32,6 +32,9 @@ export default function Studio() {
   const dress = inList ?? linked.data?.dress ?? (slug && !list.data ? null : dresses[0]) ?? null;
 
   const [adjust, setAdjust] = useState(DEFAULT_ADJUSTMENTS);
+  // A frame captured in live mode, handed to photo mode for an AI render.
+  const [handoff, setHandoff] = useState(null);
+  const aiPhoto = Boolean(engine.data?.ai);
   useEffect(() => {
     if (dress) setAdjust(adjustmentsFor(dress));
   }, [dress?._id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,9 +98,17 @@ export default function Studio() {
                 <Spinner label={t('common.loading')} />
               </div>
             ) : mode === 'live' ? (
-              <LiveCamera dress={dress} adjustments={adjust} />
+              <LiveCamera
+                dress={dress}
+                adjustments={adjust}
+                aiEnabled={aiPhoto}
+                onAiCapture={(file) => {
+                  setHandoff({ id: Date.now(), file });
+                  update('mode', 'photo');
+                }}
+              />
             ) : (
-              <PhotoTryOn dress={dress} adjustments={adjust} />
+              <PhotoTryOn dress={dress} adjustments={adjust} engine={engine.data} handoff={handoff} onHandoffUsed={() => setHandoff(null)} />
             )}
           </div>
         </section>
@@ -143,7 +154,23 @@ export default function Studio() {
             </dl>
           )}
 
-          <AlignControls value={adjust} onChange={setAdjust} onReset={() => dress && setAdjust(adjustmentsFor(dress))} />
+          {mode === 'live' ? (
+            <AlignControls value={adjust} onChange={setAdjust} onReset={() => dress && setAdjust(adjustmentsFor(dress))} />
+          ) : (
+            <section aria-labelledby="photo-tips">
+              <h2 id="photo-tips" className="text-[15px] font-medium">
+                {t('studio.tips.title')}
+              </h2>
+              <ul className="mt-3 space-y-2 text-sm text-taupe">
+                {['one', 'frame', 'clothes', 'light'].map((key) => (
+                  <li key={key} className="flex gap-2">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-jade" aria-hidden />
+                    {t(`studio.tips.${key}`)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </aside>
       </div>
     </div>

@@ -4,18 +4,18 @@ import { env } from '../../config/env';
 import type { EngineKey, EngineMode } from '../../config/catalog';
 import type { DressDocument } from '../../models/Dress';
 import { EngineSettings } from '../../models/misc';
-import { ApiError } from '../../utils/ApiError';
 import { renderGarmentOnWhite, renderGarmentPng } from '../garmentArt';
 import { readImageSource } from '../storage';
 import type { Adjustments, PoseLandmarks } from './fit';
-import { FashnProvider, HuggingFaceProvider, ReplicateProvider, type TryOnProvider } from './providers';
+import { toFailure } from './failures';
+import { spaceChain } from './hfSpaces';
+import { FashnProvider, HuggingFaceProvider, ReplicateProvider, type ProgressListener, type TryOnProvider } from './providers';
 import { renderSmartFit } from './smartFit';
 
 export type AiEngine = 'fashn' | 'replicate' | 'huggingface';
 
 export interface EngineSettingsView {
   mode: EngineMode;
-  fallbackToSmartFit: boolean;
 }
 
 let cache: { value: EngineSettingsView; at: number } | null = null;
@@ -24,10 +24,10 @@ export async function getEngineSettings(): Promise<EngineSettingsView> {
   if (cache && Date.now() - cache.at < 5_000) return cache.value;
   const doc = await EngineSettings.findOneAndUpdate(
     { key: 'global' },
-    { $setOnInsert: { key: 'global', mode: 'auto', fallbackToSmartFit: true } },
+    { $setOnInsert: { key: 'global', mode: 'auto' } },
     { upsert: true, new: true },
   ).lean();
-  const value: EngineSettingsView = { mode: doc?.mode ?? 'auto', fallbackToSmartFit: doc?.fallbackToSmartFit ?? true };
+  const value: EngineSettingsView = { mode: doc?.mode ?? 'auto' };
   cache = { value, at: Date.now() };
   return value;
 }
@@ -64,12 +64,19 @@ export function effectiveEngine(mode: EngineMode): EngineKey {
 function providerFor(engine: AiEngine): TryOnProvider {
   if (engine === 'fashn') return new FashnProvider(env.tryOn.fashnKey);
   if (engine === 'replicate') return new ReplicateProvider(env.tryOn.replicateToken, env.tryOn.replicateVersion);
-  return new HuggingFaceProvider(env.tryOn.hfSpace, env.tryOn.hfToken);
+  return new HuggingFaceProvider();
 }
 
 export interface EngineStatus extends EngineSettingsView {
   effective: EngineKey;
   providers: { key: AiEngine | 'smartfit'; configured: boolean; envVar: string }[];
+  /** Hugging Face Spaces in the order they are tried (main first). */
+  hfSpaces: string[];
+}
+
+/** The engine the next photo try-on will use. */
+export async function currentPhotoEngine(): Promise<EngineKey> {
+  return effectiveEngine((await getEngineSettings()).mode);
 }
 
 export async function engineStatus(): Promise<EngineStatus> {
@@ -83,6 +90,7 @@ export async function engineStatus(): Promise<EngineStatus> {
       { key: 'huggingface', configured: env.tryOn.hfToken !== '', envVar: 'HF_TOKEN' },
       { key: 'smartfit', configured: true, envVar: '' },
     ],
+    hfSpaces: spaceChain(),
   };
 }
 
@@ -124,7 +132,7 @@ async function loadAiGarment(dress: DressDocument): Promise<Buffer> {
 /* ------------------------------------------------------------------ */
 
 export interface PhotoTryOnInput {
-  /** Normalised person photo (JPEG) and its size. */
+  /** Normalised person photo (JPEG) and its size. For AI engines it is already cropped to 3:4. */
   person: Buffer;
   width: number;
   height: number;
@@ -136,7 +144,38 @@ export interface PhotoTryOnInput {
 export interface PhotoTryOnResult {
   image: Buffer;
   engine: EngineKey;
+  model: string;
   usedFallback: boolean;
+}
+
+/** The size AI try-on models work at (3:4). */
+export const AI_WIDTH = 768;
+export const AI_HEIGHT = 1024;
+
+/**
+ * Crops a person photo to the 3:4 frame the AI models expect, centred on the body when the pose is
+ * known. Sending the crop ourselves keeps the before/after images aligned and stops the Spaces from
+ * stretching the photo.
+ */
+export async function cropPersonForAi(photo: Buffer, pose: PoseLandmarks | null): Promise<{ data: Buffer; width: number; height: number }> {
+  const meta = await sharp(photo).metadata();
+  const w = meta.width ?? AI_WIDTH;
+  const h = meta.height ?? AI_HEIGHT;
+  let cropW = w;
+  let cropH = Math.round((w * 4) / 3);
+  if (cropH > h) {
+    cropH = h;
+    cropW = Math.round((h * 3) / 4);
+  }
+  const centreX = pose ? ((pose.leftShoulder.x + pose.rightShoulder.x) / 2) * w : w / 2;
+  const left = Math.max(0, Math.min(w - cropW, Math.round(centreX - cropW / 2)));
+  const top = Math.max(0, Math.round((h - cropH) / 2));
+  const { data, info } = await sharp(photo)
+    .extract({ left, top, width: cropW, height: cropH })
+    .resize({ width: 900, height: 1200, fit: 'fill', withoutEnlargement: true })
+    .jpeg({ quality: 90, mozjpeg: true })
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
 }
 
 async function runSmartFit(input: PhotoTryOnInput): Promise<Buffer> {
@@ -151,33 +190,33 @@ async function runSmartFit(input: PhotoTryOnInput): Promise<Buffer> {
   });
 }
 
-export async function runPhotoTryOn(input: PhotoTryOnInput): Promise<PhotoTryOnResult> {
-  const settings = await getEngineSettings();
-  const engine = effectiveEngine(settings.mode);
-
+/**
+ * Makes a photo try-on with the engine the admin chose. AI failures are never replaced by a
+ * Smart Pose-Fit render: they throw a TryOnFailure so the shopper sees why and can retry.
+ */
+export async function runPhotoTryOn(input: PhotoTryOnInput, engine: EngineKey, onProgress?: ProgressListener): Promise<PhotoTryOnResult> {
   if (engine === 'smartfit' || engine === 'camera') {
-    return { image: await runSmartFit(input), engine: 'smartfit', usedFallback: false };
+    return { image: await runSmartFit(input), engine: 'smartfit', model: '', usedFallback: false };
   }
-
   try {
-    const personJpeg = await sharp(input.person)
-      .resize({ width: 1024, height: 1365, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 90 })
+    const personJpeg = await sharp(input.person).resize({ width: AI_WIDTH, height: AI_HEIGHT, fit: 'cover' }).jpeg({ quality: 92 }).toBuffer();
+    const result = await providerFor(engine).generate(
+      {
+        personJpeg,
+        garmentJpeg: await loadAiGarment(input.dress),
+        garmentDescription: `${input.dress.name}, ${input.dress.color.name.toLowerCase()} ${input.dress.fabric}`.slice(0, 200),
+        type: input.dress.type,
+      },
+      onProgress,
+    );
+    // Match the person crop so the before/after slider lines up.
+    const image = await sharp(result.image)
+      .rotate()
+      .resize({ width: input.width, height: input.height, fit: 'cover' })
+      .jpeg({ quality: 90, mozjpeg: true })
       .toBuffer();
-    const raw = await providerFor(engine).generate({
-      personJpeg,
-      garmentJpeg: await loadAiGarment(input.dress),
-      garmentDescription: `${input.dress.name}, ${input.dress.color.name.toLowerCase()} ${input.dress.fabric}`.slice(0, 200),
-      type: input.dress.type,
-    });
-    const image = await sharp(raw).rotate().jpeg({ quality: 90, mozjpeg: true }).toBuffer();
-    return { image, engine, usedFallback: false };
+    return { image, engine, model: result.model, usedFallback: result.usedBackup };
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    console.warn(`[tryon] ${engine} failed: ${reason}`);
-    if (!settings.fallbackToSmartFit) {
-      throw new ApiError(502, `The ${engine} try-on engine could not create this look. ${reason}`);
-    }
-    return { image: await runSmartFit(input), engine: 'smartfit', usedFallback: true };
+    throw toFailure(err);
   }
 }

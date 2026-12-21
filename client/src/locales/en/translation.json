@@ -549,7 +549,7 @@
     "modeLive": "Live camera",
     "modePhoto": "Photo try-on",
     "modeLiveHint": "Free and unlimited. Video never leaves your device.",
-    "modePhotoHint": "One credit per render. Preview for free first.",
+    "modePhotoHint": "A realistic AI render of your own photo. One credit each.",
     "outfits": "Outfits",
     "all": "All",
     "chooseOutfit": "Choose an outfit",
@@ -587,7 +587,10 @@
       "savedToGallery": "Saved to your gallery.",
       "signInToSave": "Sign in to save",
       "retake": "Back to camera",
-      "mirror": "Mirror view"
+      "mirror": "Mirror view",
+      "captureAi": "Capture & realistic AI try-on",
+      "signInForAi": "Sign in for a realistic AI try-on",
+      "captureAiHint": "Sends this camera frame and the outfit to the AI. Uses one photo try-on credit."
     },
     "photo": {
       "upload": "Upload a photo",
@@ -596,12 +599,6 @@
       "tooSmall": "This photo is too small. Use one at least 320 × 400 pixels.",
       "notImage": "Choose a JPG, PNG or WebP photo.",
       "tooLarge": "This photo is larger than 8 MB.",
-      "detecting": "Finding your shoulders and hips…",
-      "detected": "Body found. The preview below is free.",
-      "notDetected": "We could not find a body in this photo, so the outfit uses a standard position. Adjust it with the sliders.",
-      "preview": "Free preview",
-      "render": "Render try-on",
-      "rendering": "Rendering your look…",
       "renderHint": "Uses one photo try-on credit. If the render fails, the credit comes back.",
       "signInToRender": "Sign in to render",
       "noCredits": "You have used this month’s photo try-ons.",
@@ -610,7 +607,6 @@
       "after": "After",
       "compareLabel": "Drag to compare before and after",
       "result": "Your try-on",
-      "fallback": "The AI engine was busy, so Smart Pose-Fit made this one.",
       "saveLook": "Save look",
       "saved": "Saved",
       "download": "Download",
@@ -619,7 +615,61 @@
       "newRender": "Try another outfit"
     },
     "addToBag": "Shop this outfit",
-    "engineLabel": "Try-on engine"
+    "engineLabel": "Try-on engine",
+    "ai": {
+      "generate": "Generate realistic try-on",
+      "generateBasic": "Generate try-on",
+      "hint": "Uses one photo try-on credit. If the AI cannot finish, the credit comes back.",
+      "yourPhoto": "Your photo",
+      "draping": "Draping your outfit with AI — usually takes 20–45 seconds",
+      "drawing": "Placing the outfit on your photo…",
+      "uploading": "Uploading your photo…",
+      "theAi": "the AI",
+      "connecting": "Connecting to {{model}}…",
+      "next": "You are next in the queue for {{model}}.",
+      "queued_one": "{{count}} person ahead of you in the queue for {{model}}.",
+      "queued_other": "{{count}} people ahead of you in the queue for {{model}}.",
+      "waiting": "Waiting in the queue for {{model}}…",
+      "generating": "{{model}} is draping the outfit…",
+      "tryingBackup": "The first AI model was busy, so a backup is making it.",
+      "elapsed": "{{s}} s so far",
+      "madeWith": "Rendered with {{model}}.",
+      "madeWithSmartFit": "Rendered with Smart Pose-Fit.",
+      "backupUsed": "The main model was busy, so a backup made this one.",
+      "creditBack": "Your credit was returned.",
+      "soon": "a few minutes",
+      "waitHours": "about {{h}} h {{m}} min",
+      "waitMinutes": "about {{m}} min",
+      "errors": {
+        "quota": {
+          "title": "Today’s free AI time is used up",
+          "body": "The AI service has used its free GPU time for today. Try again in {{wait}}."
+        },
+        "busy": {
+          "title": "The AI servers are busy",
+          "body": "Every free GPU is taken right now. Wait a minute, then retry."
+        },
+        "unavailable": {
+          "title": "The AI service is starting up",
+          "body": "The try-on models are asleep or restarting. Retry in a minute or two."
+        },
+        "timeout": {
+          "title": "The AI took too long",
+          "body": "The queue was too long to finish in time. Retry; quieter moments are faster."
+        },
+        "failed": {
+          "title": "The AI could not drape this outfit",
+          "body": "Try a clearer photo: one person facing the camera, with shoulders to knees in view."
+        }
+      }
+    },
+    "tips": {
+      "title": "For the most realistic result",
+      "one": "One person, facing the camera",
+      "frame": "Shoulders to knees in the photo",
+      "clothes": "Fitted, plain clothes drape best",
+      "light": "Even light, without strong shadows"
+    }
   },
   "admin": {
     "title": "Admin",
@@ -870,17 +920,16 @@
         "smartfit": "Smart Pose-Fit",
         "fashn": "FASHN AI",
         "replicate": "IDM-VTON on Replicate",
-        "huggingface": "IDM-VTON on Hugging Face"
+        "huggingface": "Hugging Face (IDM-VTON)"
       },
       "hints": {
         "auto": "Uses the first AI engine that has a key, otherwise Smart Pose-Fit.",
         "smartfit": "Built-in compositor. Free and instant, and needs no key.",
         "fashn": "Photo-real results from FASHN. Needs FASHN_API_KEY.",
         "replicate": "The IDM-VTON model on Replicate. Needs REPLICATE_API_TOKEN.",
-        "huggingface": "The public IDM-VTON Space. Free but slow and often busy; HF_TOKEN helps."
+        "huggingface": "Free IDM-VTON and other try-on models on Hugging Face. Needs HF_TOKEN. Renders take 20–60 s and can queue at busy times."
       },
       "needsKey": "Needs a key",
-      "fallback": "If an AI engine fails, make the try-on with Smart Pose-Fit instead of refunding the credit",
       "effective": "Photo try-ons now use: {{name}}",
       "providers": "Providers",
       "builtIn": "Built in, always available",
@@ -892,13 +941,17 @@
       "count": "Renders",
       "avg": "Average time",
       "seconds": "{{value}} s",
-      "viaFallback": "as a fallback",
+      "viaFallback": "on a backup Space",
       "statuses": {
         "done": "Done",
         "failed": "Failed",
         "processing": "Processing"
       },
-      "saved": "Engine settings saved."
+      "saved": "Engine settings saved.",
+      "noFallback": "If an AI engine fails, the shopper sees why and can retry, and the credit is returned. A failed render is never swapped for a drawn outfit.",
+      "spaces": "Hugging Face Spaces, in the order they are tried",
+      "mainSpace": "Main",
+      "spacesHint": "IDM-VTON drapes tops and jackets. Full-length outfits start with the first Space that has a dress mode. Change the list with HF_SPACE and HF_BACKUP_SPACES in server/.env."
     }
   }
 }

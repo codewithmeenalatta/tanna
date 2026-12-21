@@ -5,7 +5,7 @@ import type { Express } from 'express';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import sharp from 'sharp';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { connectDatabase, disconnectDatabase } from '../config/db';
 import { env } from '../config/env';
@@ -13,6 +13,8 @@ import { Dress } from '../models/Dress';
 import { User } from '../models/User';
 import { renderGarmentPng } from '../services/garmentArt';
 import { ensureUploadDirs, savePng } from '../services/storage';
+import { TryOnFailure } from '../services/tryon/failures';
+import { HuggingFaceProvider } from '../services/tryon/providers';
 
 let mongo: MongoMemoryServer;
 let app: Express;
@@ -20,6 +22,19 @@ const ADMIN = { email: 'admin@example.test', password: 'Admin-pass-2026' };
 
 async function photoJpeg(width = 600, height = 900): Promise<Buffer> {
   return sharp({ create: { width, height, channels: 3, background: '#c4ab93' } }).jpeg().toBuffer();
+}
+
+type Agent = Awaited<ReturnType<typeof signIn>>;
+
+/** Polls a look until its background render finishes. */
+async function waitForLook(agent: Agent, id: string) {
+  for (let i = 0; i < 60; i += 1) {
+    const res = await agent.get(`/api/tryon/looks/${id}`);
+    expect(res.status).toBe(200);
+    if (res.body.data.look.status !== 'processing') return res.body.data;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('The look never finished.');
 }
 
 function signIn(email: string, password: string) {
@@ -258,6 +273,47 @@ describe('try-on studio', () => {
     expect((await Dress.findById(midi?._id))?.stats.tryOns).toBe(1);
   });
 
+  it('renders AI try-ons in the background and explains failures instead of drawing a cartoon', async () => {
+    const tryOnEnv = env.tryOn as { hfToken: string };
+    tryOnEnv.hfToken = 'hf_test_only';
+    const generate = vi.spyOn(HuggingFaceProvider.prototype, 'generate');
+    try {
+      const agent = await signIn('aanya@example.test', 'Shopping2026');
+      const saree = await Dress.findOne({ slug: 'test-saree' });
+      expect((await request(app).get('/api/tryon/engine')).body.data.effective).toBe('huggingface');
+      const photo = await photoJpeg();
+      const send = () => agent.post('/api/tryon/photo').field('dressId', String(saree?._id)).attach('photo', photo, 'me.jpg');
+
+      // Out of free GPU time: the look fails with the reason, and the credit comes back.
+      generate.mockRejectedValueOnce(
+        new TryOnFailure('quota', 'You have exceeded your GPU quota (60s requested vs. 12s left). Try again in 0:10:00', 600, 'yisol/IDM-VTON'),
+      );
+      const first = await send();
+      expect(first.status).toBe(202);
+      expect(first.body.data.look.status).toBe('processing');
+      const failed = await waitForLook(agent, first.body.data.look._id);
+      expect(failed.look).toMatchObject({ status: 'failed', errorCode: 'quota', retryAfterSec: 600, engine: 'huggingface', resultImageUrl: '' });
+      expect(failed.credits.remaining).toBe(9);
+
+      // A backup Space makes it: the result matches the 3:4 person crop and one credit is used.
+      const image = await sharp({ create: { width: 768, height: 1024, channels: 3, background: '#a8442a' } }).jpeg().toBuffer();
+      generate.mockResolvedValueOnce({ image, model: 'jallenjia/Change-Clothes-AI', usedBackup: true });
+      const second = await send();
+      const done = await waitForLook(agent, second.body.data.look._id);
+      expect(done.look).toMatchObject({ status: 'done', model: 'jallenjia/Change-Clothes-AI', usedFallback: true, engine: 'huggingface' });
+      expect(done.credits.remaining).toBe(8);
+      for (const url of [done.look.personImageUrl, done.look.resultImageUrl]) {
+        const meta = await sharp(path.join(env.paths.uploadDir, url.replace('/uploads/', ''))).metadata();
+        expect((meta.width ?? 0) / (meta.height ?? 1)).toBeCloseTo(0.75, 2);
+      }
+      expect(generate).toHaveBeenCalledTimes(2);
+    } finally {
+      generate.mockRestore();
+      tryOnEnv.hfToken = '';
+      await User.updateOne({ email: 'aanya@example.test' }, { $set: { 'credits.used': 1 } });
+    }
+  });
+
   it('reports the engine without exposing keys', async () => {
     const res = await request(app).get('/api/tryon/engine');
     expect(res.body.data).toEqual({ effective: 'smartfit', ai: false });
@@ -330,7 +386,7 @@ describe('admin', () => {
 
   it('switches the engine mode and falls back when a key is missing', async () => {
     const admin = await signIn(ADMIN.email, ADMIN.password);
-    const res = await admin.put('/api/admin/engine').send({ mode: 'fashn', fallbackToSmartFit: true });
+    const res = await admin.put('/api/admin/engine').send({ mode: 'fashn' });
     expect(res.body.data.mode).toBe('fashn');
     expect(res.body.data.effective).toBe('smartfit');
     expect(res.body.data.providers.find((p: { key: string }) => p.key === 'fashn').configured).toBe(false);

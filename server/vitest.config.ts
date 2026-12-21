@@ -23,6 +23,8 @@ export default defineConfig({
       TRYON_PROVIDER: '',
       TRYON_API_KEY: '',
       HF_TOKEN: '',
+      HF_SPACE: 'yisol/IDM-VTON',
+      HF_BACKUP_SPACES: 'jallenjia/Change-Clothes-AI,franciszzj/Leffa,levihsu/OOTDiffusion',
       UPLOAD_DIR: path.join(os.tmpdir(), 'taana-test-uploads'),
     },
   },

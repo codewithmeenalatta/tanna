@@ -5,6 +5,8 @@ import { Dress } from './models/Dress';
 import { runSeed } from './seed/runSeed';
 import { ensureUploadDirs } from './services/storage';
 import { effectiveEngine, getEngineSettings } from './services/tryon/engine';
+import { spaceChain } from './services/tryon/hfSpaces';
+import { recoverStaleLooks } from './services/tryon/jobs';
 
 async function main(): Promise<void> {
   await connectDatabase();
@@ -24,7 +26,10 @@ async function main(): Promise<void> {
   });
 
   const settings = await getEngineSettings();
-  console.log(`[tryon] Engine mode "${settings.mode}" -> photo try-ons use ${effectiveEngine(settings.mode)}`);
+  const engine = effectiveEngine(settings.mode);
+  console.log(`[tryon] Engine mode "${settings.mode}" -> photo try-ons use ${engine}${engine === 'huggingface' ? ` (Spaces: ${spaceChain().join(' > ')})` : ''}`);
+  const recovered = await recoverStaleLooks();
+  if (recovered > 0) console.log(`[tryon] Closed ${recovered} unfinished render(s) from a previous run and returned the credits.`);
 
   if ((await Dress.estimatedDocumentCount()) === 0) {
     console.log('[seed] The catalog is empty, so the demo collection is being added in the background.');

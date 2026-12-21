@@ -251,7 +251,6 @@ export const creditAdjustSchema = z.object({
 
 export const engineUpdateSchema = z.object({
   mode: z.enum(ENGINE_MODES),
-  fallbackToSmartFit: z.boolean(),
 });
 
 export const analyticsQuery = z.object({

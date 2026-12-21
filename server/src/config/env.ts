@@ -24,6 +24,7 @@ const KEYS = [
   'REPLICATE_MODEL_VERSION',
   'HF_TOKEN',
   'HF_SPACE',
+  'HF_BACKUP_SPACES',
   'UPLOAD_DIR',
   // Legacy keys from the previous app: still understood so an old .env keeps working.
   'TRYON_PROVIDER',
@@ -57,6 +58,7 @@ const schema = z.object({
   REPLICATE_MODEL_VERSION: optional,
   HF_TOKEN: optional,
   HF_SPACE: optional,
+  HF_BACKUP_SPACES: optional,
   UPLOAD_DIR: optional,
   TRYON_PROVIDER: optional,
   TRYON_API_KEY: optional,
@@ -129,7 +131,15 @@ export const env = {
     replicateToken: e.REPLICATE_API_TOKEN ?? (legacyProvider === 'replicate' ? legacyKey : ''),
     replicateVersion: e.REPLICATE_MODEL_VERSION ?? '0513734a452173b8173e907e3a59d19a36266e55b48528559432bd21c7d7e985',
     hfToken: e.HF_TOKEN ?? '',
-    hfSpace: e.HF_SPACE ?? 'yisol/IDM-VTON',
+    hfSpace: e.HF_SPACE || 'yisol/IDM-VTON',
+    /** Tried in order when the main Space is busy, asleep or cannot drape the garment. Empty = none. */
+    hfBackupSpaces: (e.HF_BACKUP_SPACES ?? 'jallenjia/Change-Clothes-AI,franciszzj/Leffa,levihsu/OOTDiffusion')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    /** Longest wait for one Space (queue + render), and for the whole chain. */
+    hfSpaceTimeoutMs: 150_000,
+    hfBudgetMs: 330_000,
     timeoutMs: 120_000,
     pollIntervalMs: 2_000,
   },

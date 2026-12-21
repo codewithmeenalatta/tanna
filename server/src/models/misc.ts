@@ -71,7 +71,6 @@ export const CreditTxn: Model<ICreditTxn> = model<ICreditTxn>('CreditTxn', credi
 export interface IEngineSettings {
   key: 'global';
   mode: EngineMode;
-  fallbackToSmartFit: boolean;
   updatedBy: Types.ObjectId | null;
   updatedAt: Date;
 }
@@ -80,7 +79,6 @@ const engineSettingsSchema = new Schema<IEngineSettings>(
   {
     key: { type: String, enum: ['global'], default: 'global', unique: true },
     mode: { type: String, enum: ENGINE_MODES as unknown as string[], default: 'auto' },
-    fallbackToSmartFit: { type: Boolean, default: true },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },

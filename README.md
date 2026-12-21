@@ -7,10 +7,11 @@ the webcam or on an uploaded photo. It comes with a shopper account area and an 
   checkout (cash on delivery, or UPI/card in test mode) and order tracking. English and Hindi.
 - **Try-on studio** (`/studio`):
   - Live camera: body tracking in the browser with MediaPipe, an outfit rail, fit sliders and
-    snapshots.
-  - Photo try-on: a free preview, then a server render (FASHN AI, IDM-VTON on Replicate or
-    Hugging Face, or the built-in Smart Pose-Fit), with a before/after slider, save, download
-    and share.
+    snapshots. **Capture & realistic AI try-on** sends the current camera frame to the photo
+    try-on.
+  - Photo try-on: your photo beside the real product photo, then a realistic AI render (IDM-VTON
+    and other models on Hugging Face, FASHN AI or Replicate; the built-in Smart Pose-Fit when no
+    AI engine is set up), with a before/after slider, save, download and share.
 - **Plans:** Free (10 photo try-ons a month), Pro Stylist (₹499, 150) and Brand Studio (₹2,999,
   2,000). The live camera is always free and unlimited.
 - **Account:** profile and measurements, addresses, orders, try-on gallery, plan and credits.
@@ -135,16 +136,38 @@ For photo-real results, add one of these keys to `server/.env`, then restart the
 **Replicate:** `REPLICATE_MODEL_VERSION` is optional and defaults to a known IDM-VTON version.
 Set it only if you want a different version.
 
-**Hugging Face:** `HF_SPACE` defaults to `yisol/IDM-VTON`. The public Space is free but slow and
-often busy.
+**Hugging Face** uses free public Spaces, tried in this order:
+
+| Space | What it is used for |
+| --- | --- |
+| `yisol/IDM-VTON` (`HF_SPACE`) | Tops, shirts, blazers and jackets. Its automatic mask covers the upper body only. |
+| `jallenjia/Change-Clothes-AI` | IDM-VTON with a dress mode, so the first try for dresses, sarees and full-length outfits. Also the backup for tops. |
+| `franciszzj/Leffa` | Backup (its DressCode model for full-length outfits). |
+| `levihsu/OOTDiffusion` | Last backup. |
+
+- **How a render runs.** It runs in the background, usually in 20 to 45 seconds. The studio shows
+  the queue position and the model in use. The next Space is tried when one is busy, asleep or
+  fails, within about five and a half minutes in all.
+- **Change the order.** Set `HF_SPACE` and `HF_BACKUP_SPACES` (comma-separated) in `server/.env`.
+- **Daily limit.** `HF_TOKEN` is needed in practice. A free Hugging Face account gets a few minutes
+  of shared GPU time a day; Pro raises it. When the GPU time runs out, every Space stops until it
+  resets.
+- **No drawn fallback.** When an AI render fails, the shopper sees why (GPU time used up, queue
+  busy, Space asleep, took too long, or the model could not drape the photo), gets the credit
+  back, and can retry. A failed render is never swapped for a drawn outfit.
 
 Then sign in as admin and open **Admin > Try-on engine**:
 
 - **Automatic** uses the first engine that has a key, otherwise Smart Pose-Fit. You can also pin
   a specific engine.
-- The providers list shows which keys the API found.
-- **The fallback setting:** when it is on, a failed AI render is made with Smart Pose-Fit instead.
-  When it is off, the shopper's credit is refunded.
+- The providers list shows which keys the API found, and the Hugging Face Spaces in the order
+  they are tried.
+
+**Best results:** one person facing the camera, shoulders to knees in view, in fitted plain
+clothes. The AI drapes the product's main photo, the first one in the product editor; it
+stays the AI photo unless you remove it. Flat shots on white work best. With a lifestyle photo
+(a model outdoors) the AI has to pick the garment out of the scene, so small details can be lost.
+Sleeves and length tend to follow what the shopper is already wearing.
 
 Every photo render costs the shopper one credit. AI providers also bill you per render, so check
 their pricing before you enable one.
@@ -215,6 +238,10 @@ Open http://localhost:5000. For a real deployment:
   targets in `client/vite.config.js` to match.
 - **Camera blocked:** allow it from the camera icon in the address bar, then press
   **Start camera** again.
+- **"Today's free AI time is used up":** the Hugging Face account's daily GPU time has run out.
+  It resets within a day; a Hugging Face Pro token, FASHN or Replicate avoids the limit.
+- **"The AI servers are busy" or "starting up":** the public Spaces are queued or asleep. Retry
+  after a minute; the API log lines starting with `[tryon]` say which Space failed and why.
 - **Body tracking does not load:** the studio loads MediaPipe from `/vendor/mediapipe` and falls
   back to the jsDelivr CDN. Run `npm install` in `client/` again to restore the local copy.
 

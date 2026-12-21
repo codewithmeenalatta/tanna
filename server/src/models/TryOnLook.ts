@@ -1,5 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model, type Types } from 'mongoose';
 import { ENGINE_KEYS, type EngineKey } from '../config/catalog';
+import { FAILURE_CODES, type FailureCode } from '../services/tryon/failures';
 
 export interface IAdjustments {
   scale: number;
@@ -10,13 +11,31 @@ export interface IAdjustments {
   rotation: number;
 }
 
+/** Live status of an AI render while it waits in a Hugging Face queue or runs. */
+export interface ILookProgress {
+  phase: 'connecting' | 'queued' | 'generating';
+  model: string;
+  attempt: number;
+  queuePosition: number | null;
+  queueSize: number | null;
+  etaSec: number | null;
+}
+
 export interface ITryOnLook {
   user: Types.ObjectId | null;
   dress: Types.ObjectId;
   mode: 'photo' | 'live';
   engine: EngineKey;
-  /** True when the requested AI engine failed and Smart Pose-Fit produced the result instead. */
+  /** True when a backup Hugging Face Space made the result because the main one was unavailable. */
   usedFallback: boolean;
+  /** The AI model or Hugging Face Space that made the result (empty for Smart Pose-Fit). */
+  model: string;
+  progress: ILookProgress | null;
+  errorCode: FailureCode | '';
+  /** For quota errors: seconds until the provider accepts renders again. */
+  retryAfterSec: number | null;
+  /** Which credit paid for the render, so a failed or interrupted render can refund it. */
+  creditSource: 'allowance' | 'bonus' | '';
   personImageUrl: string;
   resultImageUrl: string;
   status: 'processing' | 'done' | 'failed';
@@ -39,6 +58,24 @@ const lookSchema = new Schema<ITryOnLook>(
     mode: { type: String, enum: ['photo', 'live'], required: true },
     engine: { type: String, enum: ENGINE_KEYS as unknown as string[], required: true },
     usedFallback: { type: Boolean, default: false },
+    model: { type: String, default: '' },
+    progress: {
+      type: new Schema<ILookProgress>(
+        {
+          phase: { type: String, enum: ['connecting', 'queued', 'generating'] },
+          model: String,
+          attempt: Number,
+          queuePosition: { type: Number, default: null },
+          queueSize: { type: Number, default: null },
+          etaSec: { type: Number, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    errorCode: { type: String, enum: ['', ...FAILURE_CODES], default: '' },
+    retryAfterSec: { type: Number, default: null },
+    creditSource: { type: String, enum: ['', 'allowance', 'bonus'], default: '' },
     personImageUrl: { type: String, default: '' },
     resultImageUrl: { type: String, default: '' },
     status: { type: String, enum: ['processing', 'done', 'failed'], default: 'processing' },
@@ -67,5 +104,6 @@ const lookSchema = new Schema<ITryOnLook>(
 
 lookSchema.index({ user: 1, savedToGallery: 1, createdAt: -1 });
 lookSchema.index({ createdAt: -1 });
+lookSchema.index({ status: 1, updatedAt: 1 });
 
 export const TryOnLook: Model<ITryOnLook> = model<ITryOnLook>('TryOnLook', lookSchema);

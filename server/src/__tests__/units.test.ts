@@ -5,6 +5,8 @@ import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from 
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
+import { classifyFailure, toFailure } from '../services/tryon/failures';
+import { imageUrlFrom, spacesFor } from '../services/tryon/hfSpaces';
 import { renderSmartFit } from '../services/tryon/smartFit';
 import { retailRound, slugify } from '../utils/text';
 
@@ -94,5 +96,34 @@ describe('catalog sync classification', () => {
   it('formats slugs and retail prices', () => {
     expect(slugify('Ivory Chikankari Kurta Set!')).toBe('ivory-chikankari-kurta-set');
     expect(String(retailRound(1234.5))).toMatch(/(49|99)$/);
+  });
+});
+
+describe('AI try-on failures and Spaces', () => {
+  it('reads ZeroGPU quota errors and when to retry', () => {
+    expect(classifyFailure('You have exceeded your GPU quota (60s requested vs. 42s left). Try again in 0:05:12')).toEqual({ code: 'quota', retryAfterSec: 312 });
+    expect(classifyFailure('ZeroGPU quota exceeded').code).toBe('quota');
+  });
+
+  it('tells busy, unavailable, timeout and model errors apart', () => {
+    expect(classifyFailure('The queue is full, please try again later').code).toBe('busy');
+    expect(classifyFailure('Error: Could not resolve app config.').code).toBe('unavailable');
+    expect(classifyFailure('Space metadata could not be loaded.').code).toBe('unavailable');
+    expect(classifyFailure('yisol/IDM-VTON did not finish within 150 s (timed out).').code).toBe('timeout');
+    expect(classifyFailure('CUDA error: an illegal memory access was encountered').code).toBe('failed');
+    expect(toFailure({ type: 'status', stage: 'error', message: 'No GPU was available after 60s' }).code).toBe('busy');
+  });
+
+  it('sends tops to IDM-VTON and full-length outfits to Spaces with a dress mode', () => {
+    expect(spacesFor('blazer')[0]).toBe('yisol/IDM-VTON');
+    expect(spacesFor('saree')).not.toContain('yisol/IDM-VTON');
+    expect(spacesFor('gown')[0]).toBe('jallenjia/Change-Clothes-AI');
+  });
+
+  it('finds the image in every Space output shape', () => {
+    const file = { url: 'https://x.hf.space/file=a.png', path: 'a.png' };
+    expect(imageUrlFrom([file, { url: 'https://x.hf.space/file=mask.png' }])).toBe(file.url);
+    expect(imageUrlFrom([[{ image: file, caption: null }]])).toBe(file.url);
+    expect(imageUrlFrom([null])).toBeNull();
   });
 });

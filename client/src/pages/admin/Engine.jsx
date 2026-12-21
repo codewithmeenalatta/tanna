@@ -17,21 +17,17 @@ export default function Engine() {
   useTitle(t('admin.engine.title'));
   const { data, error, loading, reload, setData } = useApi('/admin/engine');
   const [mode, setMode] = useState('auto');
-  const [fallback, setFallback] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (data) {
-      setMode(data.mode);
-      setFallback(data.fallbackToSmartFit);
-    }
+    if (data) setMode(data.mode);
   }, [data]);
 
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await put('/admin/engine', { mode, fallbackToSmartFit: fallback });
+      const res = await put('/admin/engine', { mode });
       setData((d) => ({ ...d, ...res.data }));
       toast.success(t('admin.engine.saved'));
     } catch (err) {
@@ -45,7 +41,7 @@ export default function Engine() {
   if (loading && !data) return <Spinner />;
 
   const configured = Object.fromEntries(data.providers.map((p) => [p.key, p]));
-  const dirty = mode !== data.mode || fallback !== data.fallbackToSmartFit;
+  const dirty = mode !== data.mode;
 
   return (
     <div>
@@ -76,10 +72,7 @@ export default function Engine() {
                 );
               })}
             </fieldset>
-            <label className="mt-4 flex items-start gap-2 text-[15px]">
-              <input type="checkbox" className="mt-1 size-4 accent-jade" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
-              {t('admin.engine.fallback')}
-            </label>
+            <p className="mt-4 text-sm text-taupe">{t('admin.engine.noFallback')}</p>
             <div className="mt-5 flex flex-wrap items-center gap-4">
               <button type="submit" disabled={busy || !dirty} className="btn btn-primary">
                 {busy ? t('admin.common.saving') : t('admin.common.save')}
@@ -110,6 +103,22 @@ export default function Engine() {
                 </li>
               ))}
             </ul>
+            {data.hfSpaces?.length > 0 && (
+              <div className="mt-5 border-t border-line pt-4">
+                <p className="font-medium">{t('admin.engine.spaces')}</p>
+                <ol className="mt-2 space-y-1 text-sm">
+                  {data.hfSpaces.map((space, i) => (
+                    <li key={space} className="flex flex-wrap items-baseline gap-2">
+                      <a href={`https://huggingface.co/spaces/${space}`} target="_blank" rel="noreferrer" className="link break-all">
+                        {space}
+                      </a>
+                      {i === 0 && <Pill tone="jade">{t('admin.engine.mainSpace')}</Pill>}
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-sm text-taupe">{t('admin.engine.spacesHint')}</p>
+              </div>
+            )}
             <p className="mt-4 text-sm text-taupe">{t('admin.engine.restart')}</p>
           </Card>
 

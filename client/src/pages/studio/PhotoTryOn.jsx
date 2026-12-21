@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { Bookmark, BookmarkCheck, Download, ImageUp, Loader2, Share2, Sparkles } from 'lucide-react';
-import { assetUrl, errorMessage, patch, post } from '../../lib/api';
-import { DEFAULT_ANCHORS, drawGarment, loadImage, poseFromLandmarks } from '../../lib/overlay';
+import { Bookmark, BookmarkCheck, Download, ImageUp, Loader2, RotateCcw, Share2, Sparkles } from 'lucide-react';
+import { assetUrl, errorMessage, get, patch, post } from '../../lib/api';
+import { modelName } from '../../lib/aiModels';
+import { loadImage, poseFromLandmarks } from '../../lib/overlay';
 import { detectImagePose } from '../../lib/pose';
 import { downloadImage, needsWatermark, shareImage } from '../../lib/download';
 import { useAuth } from '../../context/AuthContext';
@@ -12,121 +13,184 @@ import BeforeAfter from './BeforeAfter';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-/** Same cap the server applies before compositing, so the preview matches the render. */
-const MAX_W = 1200;
-const MAX_H = 1600;
+const POLL_MS = 2000;
 
-export default function PhotoTryOn({ dress, adjustments }) {
+/** "about 3 h 20 min" / "about 4 min" for quota resets. */
+function waitText(t, seconds) {
+  if (!seconds) return '';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.max(1, Math.round((seconds % 3600) / 60));
+  return h ? t('studio.ai.waitHours', { h, m }) : t('studio.ai.waitMinutes', { m });
+}
+
+/**
+ * Photo try-on: the shopper's own photo beside the real product photo, then one AI render.
+ * With an AI engine the server answers at once and renders in the background; this polls the look
+ * until it is done or failed. `handoff` is a frame captured from the live camera to render at once.
+ */
+export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHandoffUsed }) {
   const { t } = useTranslation();
   const { user, setUser } = useAuth();
   const toast = useToast();
+  const ai = engine ? engine.ai : true;
 
   const inputRef = useRef(null);
-  const canvasRef = useRef(null);
-  const [photo, setPhoto] = useState(null); // { file, url, img }
-  const [error, setError] = useState('');
-  const [detect, setDetect] = useState('idle'); // idle | detecting | found | none
+  const [photo, setPhoto] = useState(null); // { file, url }
   const [pose, setPose] = useState(null);
-  const [layer, setLayer] = useState(null);
+  const [inputError, setInputError] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [rendering, setRendering] = useState(false);
-  const [noCredits, setNoCredits] = useState(false);
+  const [phase, setPhase] = useState('idle'); // idle | sending | processing | done | failed
   const [look, setLook] = useState(null);
+  const [failure, setFailure] = useState(null); // { code, retryAfterSec } | { message }
+  const [noCredits, setNoCredits] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [saving, setSaving] = useState(false);
-
-  // Garment layer for the free preview.
-  useEffect(() => {
-    let cancelled = false;
-    setLayer(null);
-    if (dress?.tryOn?.layerUrl) {
-      loadImage(assetUrl(dress.tryOn.layerUrl))
-        .then((img) => !cancelled && setLayer(img))
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [dress?.tryOn?.layerUrl]);
-
-  // A different outfit means a new render.
-  useEffect(() => {
-    setLook(null);
-    setNoCredits(false);
-  }, [dress?._id]);
+  const startedRef = useRef(0);
+  const lookIdRef = useRef(null);
+  const busy = phase === 'sending' || phase === 'processing';
 
   // Free the object URL when the photo changes or the studio closes.
   useEffect(() => () => photo?.url && URL.revokeObjectURL(photo.url), [photo?.url]);
 
-  // Draw the free preview: the photo plus the garment, placed the way the server will place it.
+  // A different outfit starts a new try-on, unless a render is still running.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !photo?.img) return;
-    const { naturalWidth: nw, naturalHeight: nh } = photo.img;
-    const scale = Math.min(1, MAX_W / nw, MAX_H / nh);
-    const w = Math.round(nw * scale);
-    const h = Math.round(nh * scale);
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(photo.img, 0, 0, w, h);
-    if (layer && detect !== 'detecting') {
-      const anchors = dress?.tryOn?.anchors?.shoulderSpan ? dress.tryOn.anchors : DEFAULT_ANCHORS;
-      drawGarment(ctx, layer, pose, w, h, anchors, adjustments);
+    if (phase === 'done' || phase === 'failed') {
+      setPhase('idle');
+      setLook(null);
+      setFailure(null);
     }
-  }, [photo, layer, pose, detect, adjustments, dress, look]);
-
-  const choose = async (file) => {
-    setError('');
-    if (!file) return;
-    if (!TYPES.includes(file.type)) return setError(t('studio.photo.notImage'));
-    if (file.size > MAX_BYTES) return setError(t('studio.photo.tooLarge'));
-    const url = URL.createObjectURL(file);
-    let img;
-    try {
-      img = await loadImage(url);
-    } catch {
-      URL.revokeObjectURL(url);
-      return setError(t('studio.photo.notImage'));
-    }
-    if (Math.min(img.naturalWidth, img.naturalHeight) < 320 || Math.max(img.naturalWidth, img.naturalHeight) < 400) {
-      URL.revokeObjectURL(url);
-      return setError(t('studio.photo.tooSmall'));
-    }
-    setLook(null);
     setNoCredits(false);
-    setPose(null);
-    setPhoto({ file, url, img });
-    setDetect('detecting');
-    try {
-      const landmarks = await detectImagePose(img);
-      const found = poseFromLandmarks(landmarks, { minVisibility: 0.3 });
+  }, [dress?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Elapsed seconds while rendering.
+  useEffect(() => {
+    if (!busy) return undefined;
+    const timer = setInterval(() => setElapsed(Math.round((Date.now() - startedRef.current) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+
+  const applyCredits = useCallback(
+    (credits) => {
+      if (credits) setUser((u) => (u ? { ...u, credits: { ...u.credits, ...credits } } : u));
+    },
+    [setUser],
+  );
+
+  // Poll the look while the AI renders it.
+  useEffect(() => {
+    if (phase !== 'processing' || !look?._id) return undefined;
+    const id = look._id;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await get(`/tryon/looks/${id}`);
+        if (lookIdRef.current !== id) return;
+        applyCredits(data.credits);
+        setLook(data.look);
+        if (data.look.status === 'done') setPhase('done');
+        else if (data.look.status === 'failed') {
+          setFailure({ code: data.look.errorCode || 'failed', retryAfterSec: data.look.retryAfterSec });
+          setPhase('failed');
+        }
+      } catch (err) {
+        // A dropped poll is retried on the next tick; only a missing look ends the wait.
+        if (err?.response?.status === 404) {
+          setFailure({ message: errorMessage(err) });
+          setPhase('failed');
+        } else {
+          setLook((l) => ({ ...l }));
+        }
+      }
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [phase, look, applyCredits]);
+
+  const generate = useCallback(
+    async (file = photo?.file, poseData = pose) => {
+      if (!file || !dress) return;
+      setPhase('sending');
+      setFailure(null);
+      setNoCredits(false);
+      setLook(null);
+      startedRef.current = Date.now();
+      setElapsed(0);
+      try {
+        const form = new FormData();
+        form.append('photo', file);
+        form.append('dressId', dress._id);
+        if (poseData) form.append('pose', JSON.stringify(poseData));
+        if (adjustments) form.append('adjustments', JSON.stringify(adjustments));
+        const res = await post('/tryon/photo', form);
+        applyCredits(res.data.credits);
+        lookIdRef.current = res.data.look._id;
+        setLook(res.data.look);
+        setPhase(res.data.look.status === 'done' ? 'done' : 'processing');
+      } catch (err) {
+        setPhase('failed');
+        if (err?.response?.status === 402) {
+          setNoCredits(true);
+          setFailure(null);
+        } else {
+          setFailure({ message: errorMessage(err) });
+        }
+      }
+    },
+    [photo?.file, pose, dress, adjustments, applyCredits],
+  );
+
+  const choose = useCallback(
+    async (file, { autoStart = false } = {}) => {
+      setInputError('');
+      if (!file) return;
+      if (!TYPES.includes(file.type)) return setInputError(t('studio.photo.notImage'));
+      if (file.size > MAX_BYTES) return setInputError(t('studio.photo.tooLarge'));
+      const url = URL.createObjectURL(file);
+      let img;
+      try {
+        img = await loadImage(url);
+      } catch {
+        URL.revokeObjectURL(url);
+        return setInputError(t('studio.photo.notImage'));
+      }
+      if (Math.min(img.naturalWidth, img.naturalHeight) < 320 || Math.max(img.naturalWidth, img.naturalHeight) < 400) {
+        URL.revokeObjectURL(url);
+        return setInputError(t('studio.photo.tooSmall'));
+      }
+      setPhoto({ file, url });
+      setPhase('idle');
+      setLook(null);
+      setFailure(null);
+      setNoCredits(false);
+
+      // Smart Pose-Fit places the garment from the pose; AI engines find the body themselves.
+      let found = null;
+      if (!ai) {
+        try {
+          found = poseFromLandmarks(await detectImagePose(img), { minVisibility: 0.3 });
+        } catch (err) {
+          console.warn('[studio] photo pose detection failed:', err?.message);
+        }
+      }
       setPose(found);
-      setDetect(found ? 'found' : 'none');
-    } catch (err) {
-      console.warn('[studio] photo pose detection failed:', err?.message);
-      setDetect('none');
-    }
-  };
+      if (autoStart) generate(file, found);
+    },
+    [ai, generate, t],
+  );
 
-  const render = async () => {
-    if (!photo || !dress) return;
-    setRendering(true);
-    setNoCredits(false);
-    try {
-      const form = new FormData();
-      form.append('photo', photo.file);
-      form.append('dressId', dress._id);
-      if (pose) form.append('pose', JSON.stringify(pose));
-      form.append('adjustments', JSON.stringify(adjustments));
-      const res = await post('/tryon/photo', form);
-      setLook(res.data.look);
-      if (res.data.credits) setUser((u) => (u ? { ...u, credits: { ...u.credits, ...res.data.credits } } : u));
-    } catch (err) {
-      if (err?.response?.status === 402) setNoCredits(true);
-      else toast.error(errorMessage(err));
-    } finally {
-      setRendering(false);
-    }
+  // A frame captured from the live camera: show it and start the render straight away.
+  // The ref keeps one capture to one render (and one credit) when effects run twice.
+  const usedHandoffRef = useRef(null);
+  useEffect(() => {
+    if (!handoff?.file || usedHandoffRef.current === handoff.id) return;
+    usedHandoffRef.current = handoff.id;
+    onHandoffUsed?.();
+    choose(handoff.file, { autoStart: Boolean(user) });
+  }, [handoff?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reset = () => {
+    lookIdRef.current = null;
+    setPhase('idle');
+    setLook(null);
+    setFailure(null);
   };
 
   const toggleSave = async () => {
@@ -143,16 +207,17 @@ export default function PhotoTryOn({ dress, adjustments }) {
     }
   };
 
-  const resultUrl = look ? assetUrl(look.resultImageUrl) : '';
-  const filename = `taana-${dress?.slug ?? 'look'}.jpg`;
+  const lookDress = look?.dress && typeof look.dress === 'object' ? look.dress : dress;
+  const resultUrl = look?.status === 'done' ? assetUrl(look.resultImageUrl) : '';
+  const filename = `taana-${lookDress?.slug ?? 'look'}.jpg`;
   const watermark = needsWatermark(user);
 
   const share = async () => {
     const outcome = await shareImage(resultUrl, {
       filename,
-      title: dress.name,
-      text: dress.name,
-      url: `${window.location.origin}/product/${dress.slug}`,
+      title: lookDress.name,
+      text: lookDress.name,
+      url: `${window.location.origin}/product/${lookDress.slug}`,
       watermark,
     });
     if (outcome === 'copied') toast.success(t('studio.photo.linkCopied'));
@@ -199,9 +264,9 @@ export default function PhotoTryOn({ dress, adjustments }) {
             {t('studio.photo.upload')}
           </button>
           <p className="max-w-xs text-sm leading-relaxed text-taupe">{t('studio.photo.dropHint')}</p>
-          {error && (
+          {inputError && (
             <p role="alert" className="text-sm text-sindoor">
-              {error}
+              {inputError}
             </p>
           )}
         </div>
@@ -209,47 +274,17 @@ export default function PhotoTryOn({ dress, adjustments }) {
     );
   }
 
-  return (
-    <div>
-      {fileInput}
-      {look ? (
-        <BeforeAfter before={photo.url} after={resultUrl} alt={`${t('studio.photo.result')}: ${dress?.name ?? ''}`} />
-      ) : (
-        <div className="relative overflow-hidden rounded-2xl bg-ink">
-          <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label={`${t('studio.photo.preview')}: ${dress?.name ?? ''}`}
-            className="mx-auto block max-h-[72dvh] w-auto max-w-full"
-          />
-          <span className="absolute left-3 top-3 rounded-full bg-ivory/90 px-3 py-1 text-xs text-ink">{t('studio.photo.preview')}</span>
-          {rendering && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink/55 text-ivory" role="status">
-              <Loader2 className="size-8 animate-spin" aria-hidden />
-              <span className="text-[15px]">{t('studio.photo.rendering')}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      <p className="mt-3 min-h-6 text-sm text-taupe" aria-live="polite">
-        {look?.usedFallback
-          ? t('studio.photo.fallback')
-          : !look && detect === 'detecting'
-            ? t('studio.photo.detecting')
-            : !look && detect === 'found'
-              ? t('studio.photo.detected')
-              : !look && detect === 'none'
-                ? t('studio.photo.notDetected')
-                : ''}
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-sindoor">
-          {error}
+  /* ---------- result ---------- */
+  if (phase === 'done' && look) {
+    const model = modelName(look.model);
+    return (
+      <div>
+        {fileInput}
+        <BeforeAfter before={assetUrl(look.personImageUrl) || photo.url} after={resultUrl} alt={`${t('studio.photo.result')}: ${lookDress?.name ?? ''}`} />
+        <p className="mt-3 text-sm text-taupe">
+          {model ? t('studio.ai.madeWith', { model }) : t('studio.ai.madeWithSmartFit')}
+          {look.usedFallback ? ` ${t('studio.ai.backupUsed')}` : ''}
         </p>
-      )}
-
-      {look ? (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" onClick={toggleSave} disabled={saving} aria-pressed={look.savedToGallery} className="btn btn-primary">
             {look.savedToGallery ? <BookmarkCheck className="size-4" aria-hidden /> : <Bookmark className="size-4" aria-hidden />}
@@ -263,39 +298,109 @@ export default function PhotoTryOn({ dress, adjustments }) {
             <Share2 className="size-4" aria-hidden />
             {t('studio.photo.share')}
           </button>
-          <button type="button" onClick={() => setLook(null)} className="btn btn-ghost">
+          <button type="button" onClick={reset} className="btn btn-ghost">
             {t('studio.photo.newRender')}
           </button>
         </div>
-      ) : (
-        <div className="mt-3">
-          {noCredits && (
-            <div role="alert" className="mb-4 rounded-xl border border-sindoor/30 bg-sindoor-tint px-4 py-3 text-sm">
+      </div>
+    );
+  }
+
+  /* ---------- compose / rendering / failed ---------- */
+  const progress = look?.progress;
+  const progressModel = modelName(progress?.model);
+  let statusLine = '';
+  if (phase === 'sending') statusLine = t('studio.ai.uploading');
+  else if (phase === 'processing') {
+    if (!progress || !progressModel || progress.phase === 'connecting') statusLine = t('studio.ai.connecting', { model: progressModel || t('studio.ai.theAi') });
+    else if (progress.phase === 'queued') {
+      statusLine =
+        typeof progress.queuePosition === 'number'
+          ? progress.queuePosition === 0
+            ? t('studio.ai.next', { model: progressModel })
+            : t('studio.ai.queued', { model: progressModel, count: progress.queuePosition })
+          : t('studio.ai.waiting', { model: progressModel });
+    } else statusLine = t('studio.ai.generating', { model: progressModel });
+  }
+  const failureCode = failure?.code;
+
+  return (
+    <div>
+      {fileInput}
+      <div className="relative">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <figure className="min-w-0">
+            <div className="aspect-[3/4] overflow-hidden rounded-t-[999px] rounded-b-xl bg-sand">
+              <img src={photo.url} alt={t('studio.ai.yourPhoto')} className="h-full w-full object-cover" />
+            </div>
+            <figcaption className="mt-2 truncate text-sm text-taupe">{t('studio.ai.yourPhoto')}</figcaption>
+          </figure>
+          <figure className="min-w-0">
+            <div className="aspect-[3/4] overflow-hidden rounded-t-[999px] rounded-b-xl bg-sand">
+              {lookDress?.images?.[0]?.url && (
+                <img src={assetUrl(lookDress.images[0].url)} alt={lookDress.images[0].alt || lookDress.name} className="h-full w-full object-cover" />
+              )}
+            </div>
+            <figcaption className="mt-2 truncate text-sm">{lookDress?.name}</figcaption>
+          </figure>
+        </div>
+
+        {busy && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-ink/70 px-6 text-center text-ivory" role="status" aria-live="polite">
+            <Loader2 className="size-9 animate-spin" aria-hidden />
+            <p className="max-w-xs font-display text-xl leading-snug">{ai ? t('studio.ai.draping') : t('studio.ai.drawing')}</p>
+            <p className="max-w-xs text-sm text-ivory/85">{statusLine}</p>
+            {progress?.attempt > 1 && <p className="max-w-xs text-sm text-ivory/85">{t('studio.ai.tryingBackup')}</p>}
+            <p className="text-sm tabular-nums text-ivory/70">{t('studio.ai.elapsed', { s: elapsed })}</p>
+          </div>
+        )}
+      </div>
+
+      {phase === 'failed' && (failure || noCredits) && (
+        <div role="alert" className="mt-5 rounded-xl border border-sindoor/30 bg-sindoor-tint px-4 py-4">
+          {noCredits ? (
+            <p className="text-[15px]">
               {t('studio.photo.noCredits')}{' '}
               <Link to="/pricing" className="link font-medium">
                 {t('studio.photo.upgrade')}
               </Link>
-            </div>
+            </p>
+          ) : failureCode ? (
+            <>
+              <p className="font-medium">{t(`studio.ai.errors.${failureCode}.title`)}</p>
+              <p className="mt-1 text-[15px] text-ink/80">
+                {t(`studio.ai.errors.${failureCode}.body`, { wait: waitText(t, failure.retryAfterSec) || t('studio.ai.soon') })}{' '}
+                {t('studio.ai.creditBack')}
+              </p>
+            </>
+          ) : (
+            <p className="text-[15px]">{failure.message}</p>
           )}
-          <div className="flex flex-wrap items-center gap-3">
-            {user ? (
-              <button type="button" onClick={render} disabled={rendering || detect === 'detecting' || !dress} className="btn btn-primary">
-                <Sparkles className="size-4" aria-hidden />
-                {rendering ? t('studio.photo.rendering') : t('studio.photo.render')}
-              </button>
-            ) : (
-              <Link to={`/login?next=${encodeURIComponent(`/studio?dress=${dress?.slug ?? ''}&mode=photo`)}`} className="btn btn-primary">
-                {t('studio.photo.signInToRender')}
-              </Link>
-            )}
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={rendering} className="btn btn-outline">
-              <ImageUp className="size-4" aria-hidden />
-              {t('studio.photo.replace')}
-            </button>
-          </div>
-          {user && <p className="mt-2 text-sm text-taupe">{t('studio.photo.renderHint')}</p>}
         </div>
       )}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        {user ? (
+          <button type="button" onClick={() => generate()} disabled={busy || !dress || noCredits} className="btn btn-primary">
+            {phase === 'failed' ? <RotateCcw className="size-4" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
+            {phase === 'failed' ? t('common.retry') : ai ? t('studio.ai.generate') : t('studio.ai.generateBasic')}
+          </button>
+        ) : (
+          <Link to={`/login?next=${encodeURIComponent(`/studio?dress=${dress?.slug ?? ''}&mode=photo`)}`} className="btn btn-primary">
+            {t('studio.photo.signInToRender')}
+          </Link>
+        )}
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="btn btn-outline">
+          <ImageUp className="size-4" aria-hidden />
+          {t('studio.photo.replace')}
+        </button>
+      </div>
+      {inputError && (
+        <p role="alert" className="mt-2 text-sm text-sindoor">
+          {inputError}
+        </p>
+      )}
+      {user && !busy && <p className="mt-2 text-sm text-taupe">{ai ? t('studio.ai.hint') : t('studio.photo.renderHint')}</p>}
     </div>
   );
 }

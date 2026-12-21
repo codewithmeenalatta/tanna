@@ -334,7 +334,7 @@ export async function runSeed(options: SeedOptions = {}): Promise<void> {
   const started = Date.now();
   await ensureUploadDirs();
 
-  await EngineSettings.updateOne({ key: 'global' }, { $setOnInsert: { key: 'global', mode: 'auto', fallbackToSmartFit: true } }, { upsert: true });
+  await EngineSettings.updateOne({ key: 'global' }, { $setOnInsert: { key: 'global', mode: 'auto' } }, { upsert: true });
   await seedCatalog(opts);
 
   const includeDemoAccounts = !env.isProduction || process.env.SEED_DEMO_ACCOUNTS === 'true';

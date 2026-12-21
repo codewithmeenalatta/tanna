@@ -40,6 +40,7 @@ api.post('/tryon/photo', requireAuth, tryOnLimiter, upload.single('photo'), tryo
 api.post('/tryon/snapshot', requireAuth, tryOnLimiter, upload.single('image'), tryon.liveSnapshot);
 api.post('/tryon/track', trackLimiter, optionalAuth, validateBody(s.trackSchema), tryon.trackLiveTryOn);
 api.get('/tryon/looks', requireAuth, validateQuery(s.lookListQuery), tryon.listLooks);
+api.get('/tryon/looks/:id', requireAuth, tryon.getLook);
 api.patch('/tryon/looks/:id', requireAuth, validateBody(s.lookUpdateSchema), tryon.updateLook);
 api.delete('/tryon/looks/:id', requireAuth, tryon.deleteLook);
 

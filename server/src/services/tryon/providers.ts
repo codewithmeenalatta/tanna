@@ -1,5 +1,6 @@
 import { env } from '../../config/env';
 import { garmentCategory, idmCategory, type DressType } from '../../config/catalog';
+import { generateWithSpaces, type SpaceProgress } from './hfSpaces';
 
 /**
  * Pluggable AI try-on adapters. Each one receives JPEG buffers and returns the generated image.
@@ -12,9 +13,19 @@ export interface ProviderInput {
   type: DressType;
 }
 
+export interface ProviderResult {
+  image: Buffer;
+  /** The model or Hugging Face Space that made the image. */
+  model: string;
+  /** True when a backup Space made it because the main one was unavailable. */
+  usedBackup: boolean;
+}
+
+export type ProgressListener = (progress: SpaceProgress) => void;
+
 export interface TryOnProvider {
   readonly key: 'fashn' | 'replicate' | 'huggingface';
-  generate(input: ProviderInput): Promise<Buffer>;
+  generate(input: ProviderInput, onProgress?: ProgressListener): Promise<ProviderResult>;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -72,7 +83,11 @@ export class FashnProvider implements TryOnProvider {
 
   constructor(private readonly apiKey: string) {}
 
-  async generate(input: ProviderInput): Promise<Buffer> {
+  async generate(input: ProviderInput): Promise<ProviderResult> {
+    return { image: await this.run(input), model: 'fashn tryon-v1.6', usedBackup: false };
+  }
+
+  private async run(input: ProviderInput): Promise<Buffer> {
     const headers = { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' };
     const runRes = await fetch('https://api.fashn.ai/v1/run', {
       method: 'POST',
@@ -134,7 +149,11 @@ export class ReplicateProvider implements TryOnProvider {
     private readonly version: string,
   ) {}
 
-  async generate(input: ProviderInput): Promise<Buffer> {
+  async generate(input: ProviderInput): Promise<ProviderResult> {
+    return { image: await this.run(input), model: 'replicate idm-vton', usedBackup: false };
+  }
+
+  private async run(input: ProviderInput): Promise<Buffer> {
     const headers = { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' };
     const createRes = await fetch('https://api.replicate.com/v1/predictions', {
       method: 'POST',
@@ -175,64 +194,13 @@ export class ReplicateProvider implements TryOnProvider {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hugging Face Space (free, queue-based, token optional)              */
+/* Hugging Face Spaces (free, queue-based; see hfSpaces.ts)            */
 /* ------------------------------------------------------------------ */
-
-interface GradioClient {
-  predict(endpoint: string, payload: Record<string, unknown>): Promise<{ data: unknown }>;
-  close?: () => void;
-}
-
-interface GradioModule {
-  Client: { connect(space: string, options?: { hf_token?: `hf_${string}` }): Promise<GradioClient> };
-}
 
 export class HuggingFaceProvider implements TryOnProvider {
   readonly key = 'huggingface' as const;
 
-  constructor(
-    private readonly space: string,
-    private readonly token: string,
-  ) {}
-
-  async generate(input: ProviderInput): Promise<Buffer> {
-    const mod = (await import('@gradio/client')) as unknown as GradioModule;
-    const options = this.token.startsWith('hf_') ? { hf_token: this.token as `hf_${string}` } : {};
-    let client: GradioClient | null = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const work = (async () => {
-        client = await mod.Client.connect(this.space, options);
-        const person = new Blob([new Uint8Array(input.personJpeg)], { type: 'image/jpeg' });
-        const garment = new Blob([new Uint8Array(input.garmentJpeg)], { type: 'image/jpeg' });
-        const payload = this.space.toLowerCase().includes('kolors')
-          ? { person_img: person, garment_img: garment, seed: 0, randomize_seed: true }
-          : {
-              dict: { background: person, layers: [], composite: null },
-              garm_img: garment,
-              garment_des: input.garmentDescription,
-              is_checked: true,
-              is_checked_crop: false,
-              denoise_steps: 30,
-              seed: 42,
-            };
-        const result = await client.predict('/tryon', payload);
-        const first = Array.isArray(result.data) ? (result.data[0] as unknown) : null;
-        const url = typeof first === 'string' ? first : (first as { url?: string } | null)?.url;
-        if (!url) throw new Error('The Space returned no image.');
-        return downloadOutput(url);
-      })();
-      const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('The Hugging Face Space is busy or asleep (timed out).')), env.tryOn.timeoutMs);
-      });
-      return await Promise.race([work, timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-      try {
-        (client as GradioClient | null)?.close?.();
-      } catch {
-        // ignore
-      }
-    }
+  async generate(input: ProviderInput, onProgress?: ProgressListener): Promise<ProviderResult> {
+    return generateWithSpaces(input, onProgress);
   }
 }
