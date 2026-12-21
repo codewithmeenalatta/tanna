@@ -1,0 +1,98 @@
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import { DRESS_TYPES } from '../config/catalog';
+import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from '../services/catalog/classify';
+import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
+import { recommendSize } from '../services/sizeFinder';
+import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
+import { renderSmartFit } from '../services/tryon/smartFit';
+import { retailRound, slugify } from '../utils/text';
+
+const ANCHORS = { shoulderY: 0.14, shoulderSpan: 220 / 600, hipY: 0.45 };
+
+describe('garment layers', () => {
+  it('draws every dress type as a transparent 600 x 1000 PNG', async () => {
+    for (const type of DRESS_TYPES) {
+      const png = await renderGarmentPng(type, { base: '#7a1e2e', trim: '#c9a14a', accent: '#1f5a47', pattern: 'buti' });
+      const meta = await sharp(png).metadata();
+      expect(meta.width).toBe(LAYER_WIDTH);
+      expect(meta.height).toBe(LAYER_HEIGHT);
+      expect(meta.hasAlpha).toBe(true);
+    }
+  });
+
+  it('only adds a pattern when one is chosen', () => {
+    expect(renderGarmentSvg('midi', { base: '#111111', trim: '#222222', accent: '#333333', pattern: 'plain' })).not.toContain('url(#pat)');
+    expect(renderGarmentSvg('midi', { base: '#111111', trim: '#222222', accent: '#333333', pattern: 'dots' })).toContain('url(#pat)');
+  });
+});
+
+describe('pose fitting', () => {
+  it('matches the garment shoulder span to the detected shoulders', () => {
+    const pose = { leftShoulder: { x: 0.4, y: 0.3 }, rightShoulder: { x: 0.6, y: 0.3 }, leftHip: null, rightHip: null };
+    const fit = computeFit(pose, 1000, 1000, 600, 1000, ANCHORS, DEFAULT_ADJUSTMENTS);
+    expect(fit.anchorX).toBeCloseTo(500);
+    expect(fit.anchorY).toBeCloseTo(300);
+    // 200 px between shoulders / 220 px in the layer, plus the garment ease
+    expect(fit.scaleX).toBeCloseTo((200 * GARMENT_EASE) / 220, 3);
+    expect(fit.angle).toBeCloseTo(0);
+  });
+
+  it('follows a tilted body and stretches to the hips within limits', () => {
+    const pose = { leftShoulder: { x: 0.4, y: 0.3 }, rightShoulder: { x: 0.6, y: 0.34 }, leftHip: { x: 0.42, y: 0.9 }, rightHip: { x: 0.58, y: 0.9 } };
+    const fit = computeFit(pose, 1000, 1000, 600, 1000, ANCHORS, DEFAULT_ADJUSTMENTS);
+    expect(fit.angle).toBeGreaterThan(0);
+    expect(fit.scaleY / fit.scaleX).toBeLessThanOrEqual(1.3 + 1e-9);
+  });
+
+  it('rejects malformed landmark JSON and clamps adjustments', () => {
+    expect(parsePose('not json')).toBeNull();
+    expect(parsePose(JSON.stringify({ leftShoulder: { x: 0.4 } }))).toBeNull();
+    expect(parsePose(JSON.stringify({ leftShoulder: { x: 0.4, y: 0.3 }, rightShoulder: { x: 0.6, y: 0.3 } }))?.leftHip).toBeNull();
+    expect(parseAdjustments(JSON.stringify({ scale: 9, rotation: -90 }))).toMatchObject({ scale: 1.8, rotation: -30 });
+  });
+
+  it('Smart Pose-Fit returns an image the size of the photo', async () => {
+    const person = await sharp({ create: { width: 640, height: 900, channels: 3, background: '#b9a48f' } }).jpeg().toBuffer();
+    const layer = await renderGarmentPng('anarkali', { base: '#1f5a47', trim: '#c9a14a', accent: '#1f5a47', pattern: 'plain' });
+    const out = await renderSmartFit({ person, width: 640, height: 900, layer, anchors: ANCHORS, pose: null, adjust: DEFAULT_ADJUSTMENTS });
+    const meta = await sharp(out).metadata();
+    expect(meta.width).toBe(640);
+    expect(meta.height).toBe(900);
+    // The garment changed the pixels around the torso.
+    const { data } = await sharp(out).extract({ left: 300, top: 400, width: 20, height: 20 }).raw().toBuffer({ resolveWithObject: true });
+    expect(data[0]).toBeLessThan(150);
+  });
+});
+
+describe('size finder', () => {
+  it('uses measured values when they are given', () => {
+    const r = recommendSize({ heightCm: 163, weightKg: 56, fitPreference: 'regular', bustCm: 86, waistCm: 71, hipCm: 94 });
+    expect(r.size).toBe('S');
+    expect(r.confidence).toBe('high');
+  });
+
+  it('estimates from height and weight alone and sizes up for a relaxed fit', () => {
+    const regular = recommendSize({ heightCm: 165, weightKg: 70, fitPreference: 'regular' });
+    const relaxed = recommendSize({ heightCm: 165, weightKg: 70, fitPreference: 'relaxed' });
+    expect(regular.notes).toContain('sizeFinder.note.estimated');
+    expect(['S', 'M', 'L', 'XL', 'XXL']).toContain(regular.size);
+    expect(['S', 'M', 'L', 'XL', 'XXL'].indexOf(relaxed.size)).toBeGreaterThanOrEqual(['S', 'M', 'L', 'XL', 'XXL'].indexOf(regular.size));
+  });
+});
+
+describe('catalog sync classification', () => {
+  it('maps product titles to dress types, styles and occasions', () => {
+    expect(classifyType('Banarasi silk saree with zari')).toBe('saree');
+    expect(classifyType('Floral maxi dress')).toBe('maxi');
+    expect(classifyType('Women Corset Leather Jacket')).toBe('blazer');
+    expect(classifyStyle('kurta-set', '')).toBe('ethnic');
+    expect(classifyOccasions('midi', 'sequin party dress')).toContain('party');
+    expect(classifyPattern('polka dot tea dress')).toBe('dots');
+  });
+
+  it('formats slugs and retail prices', () => {
+    expect(slugify('Ivory Chikankari Kurta Set!')).toBe('ivory-chikankari-kurta-set');
+    expect(String(retailRound(1234.5))).toMatch(/(49|99)$/);
+  });
+});

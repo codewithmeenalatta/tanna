@@ -1,0 +1,146 @@
+import path from 'node:path';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+// Load server/.env no matter which folder the process was started from.
+// Values that already exist in process.env (e.g. set by the test runner) are never overridden.
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+/** Keys whose empty value is meaningful and must not be treated as "unset". */
+const KEEP_EMPTY = new Set(['DNS_SERVERS']);
+
+const KEYS = [
+  'NODE_ENV',
+  'PORT',
+  'CLIENT_URL',
+  'MONGODB_URI',
+  'MONGODB_DB_NAME',
+  'DNS_SERVERS',
+  'JWT_SECRET',
+  'JWT_EXPIRES_IN',
+  'COOKIE_SAMESITE',
+  'FASHN_API_KEY',
+  'REPLICATE_API_TOKEN',
+  'REPLICATE_MODEL_VERSION',
+  'HF_TOKEN',
+  'HF_SPACE',
+  'UPLOAD_DIR',
+  // Legacy keys from the previous app: still understood so an old .env keeps working.
+  'TRYON_PROVIDER',
+  'TRYON_API_KEY',
+] as const;
+
+const optional = z.string().trim().optional();
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+  CLIENT_URL: z.string().trim().default('http://localhost:5173'),
+  MONGODB_URI: z
+    .string({ required_error: 'MONGODB_URI is missing. Add your MongoDB Atlas connection string to server/.env.' })
+    .trim()
+    .regex(/^mongodb(\+srv)?:\/\//, 'MONGODB_URI must start with mongodb:// or mongodb+srv://'),
+  MONGODB_DB_NAME: z.string().trim().min(1).default('taana'),
+  DNS_SERVERS: z.string().optional(),
+  JWT_SECRET: z
+    .string({ required_error: 'JWT_SECRET is missing. Set a long random string in server/.env.' })
+    .trim()
+    .min(16, 'JWT_SECRET must be at least 16 characters (use 48+ random characters in production).'),
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .regex(/^\d+\s*[smhd]$/, 'JWT_EXPIRES_IN must look like 7d, 12h, 30m or 3600s')
+    .default('7d'),
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  FASHN_API_KEY: optional,
+  REPLICATE_API_TOKEN: optional,
+  REPLICATE_MODEL_VERSION: optional,
+  HF_TOKEN: optional,
+  HF_SPACE: optional,
+  UPLOAD_DIR: optional,
+  TRYON_PROVIDER: optional,
+  TRYON_API_KEY: optional,
+});
+
+function readRawEnv(): Record<string, string | undefined> {
+  const raw: Record<string, string | undefined> = {};
+  for (const key of KEYS) {
+    const value = process.env[key];
+    raw[key] = value === undefined || (value.trim() === '' && !KEEP_EMPTY.has(key)) ? undefined : value;
+  }
+  return raw;
+}
+
+const parsed = schema.safeParse(readRawEnv());
+if (!parsed.success) {
+  const lines = parsed.error.issues.map((issue) => `  - ${issue.path.join('.') || 'env'}: ${issue.message}`);
+  throw new Error(`Invalid server configuration (server/.env):\n${lines.join('\n')}`);
+}
+const e = parsed.data;
+
+function durationToMs(value: string): number {
+  const match = /^(\d+)\s*([smhd])$/.exec(value);
+  if (!match) return 7 * 24 * 60 * 60 * 1000;
+  const amount = Number(match[1]);
+  const unit = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2] as 's' | 'm' | 'h' | 'd'];
+  return amount * unit;
+}
+
+function readDnsServers(value: string | undefined): string[] {
+  if (value === undefined) return ['8.8.8.8', '1.1.1.1'];
+  return value
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+// Legacy single-key setup: TRYON_PROVIDER=fashn|replicate + TRYON_API_KEY=...
+const legacyProvider = (e.TRYON_PROVIDER ?? '').toLowerCase();
+const legacyKey = e.TRYON_API_KEY ?? '';
+
+const isProduction = e.NODE_ENV === 'production';
+
+export const env = {
+  nodeEnv: e.NODE_ENV,
+  isProduction,
+  isTest: e.NODE_ENV === 'test',
+  port: e.PORT,
+  clientOrigins: e.CLIENT_URL.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => o.length > 0),
+  mongo: {
+    uri: e.MONGODB_URI,
+    dbName: e.MONGODB_DB_NAME,
+    dnsServers: readDnsServers(e.DNS_SERVERS),
+  },
+  jwt: {
+    secret: e.JWT_SECRET,
+    expiresIn: e.JWT_EXPIRES_IN,
+  },
+  cookie: {
+    name: 'taana_session',
+    sameSite: e.COOKIE_SAMESITE,
+    // Browsers reject SameSite=None cookies that are not Secure.
+    secure: isProduction || e.COOKIE_SAMESITE === 'none',
+    maxAgeMs: durationToMs(e.JWT_EXPIRES_IN),
+  },
+  tryOn: {
+    fashnKey: e.FASHN_API_KEY ?? (legacyProvider === 'fashn' ? legacyKey : ''),
+    replicateToken: e.REPLICATE_API_TOKEN ?? (legacyProvider === 'replicate' ? legacyKey : ''),
+    replicateVersion: e.REPLICATE_MODEL_VERSION ?? '0513734a452173b8173e907e3a59d19a36266e55b48528559432bd21c7d7e985',
+    hfToken: e.HF_TOKEN ?? '',
+    hfSpace: e.HF_SPACE ?? 'yisol/IDM-VTON',
+    timeoutMs: 120_000,
+    pollIntervalMs: 2_000,
+  },
+  paths: {
+    uploadDir: e.UPLOAD_DIR ? path.resolve(e.UPLOAD_DIR) : path.resolve(__dirname, '../../uploads'),
+    clientDist: path.resolve(__dirname, '../../../client/dist'),
+  },
+  upload: {
+    maxFileSizeBytes: 8 * 1024 * 1024,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'] as readonly string[],
+  },
+} as const;
+
+export type Env = typeof env;

@@ -1,0 +1,338 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import type { Express } from 'express';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import sharp from 'sharp';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import { connectDatabase, disconnectDatabase } from '../config/db';
+import { env } from '../config/env';
+import { Dress } from '../models/Dress';
+import { User } from '../models/User';
+import { renderGarmentPng } from '../services/garmentArt';
+import { ensureUploadDirs, savePng } from '../services/storage';
+
+let mongo: MongoMemoryServer;
+let app: Express;
+const ADMIN = { email: 'admin@example.test', password: 'Admin-pass-2026' };
+
+async function photoJpeg(width = 600, height = 900): Promise<Buffer> {
+  return sharp({ create: { width, height, channels: 3, background: '#c4ab93' } }).jpeg().toBuffer();
+}
+
+function signIn(email: string, password: string) {
+  const agent = request.agent(app);
+  return agent
+    .post('/api/auth/login')
+    .send({ email, password })
+    .then((res) => {
+      expect(res.status).toBe(200);
+      return agent;
+    });
+}
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create({ binary: { version: '8.3.16' } });
+  await connectDatabase(mongo.getUri(), 'taana-test');
+  await fs.rm(env.paths.uploadDir, { recursive: true, force: true });
+  await ensureUploadDirs();
+  app = createApp();
+
+  const palette = { base: '#a3121f', trim: '#d4ab55', accent: '#a3121f', pattern: 'zari' as const };
+  const sareeLayer = await savePng(await renderGarmentPng('saree', palette), 'layers', 'test-saree');
+  const base = {
+    images: [{ url: 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg', alt: 'photo', credit: 'Pexels' }],
+    color: { name: 'Red', hex: '#a3121f' },
+    fabric: 'Silk',
+    fit: 'regular',
+    rating: { average: 4.5, count: 10 },
+    status: 'published',
+  };
+  await Dress.create([
+    {
+      ...base,
+      slug: 'test-saree',
+      name: 'Test Silk Saree',
+      style: 'ethnic',
+      type: 'saree',
+      occasions: ['wedding', 'festive'],
+      price: 9900,
+      mrp: 12900,
+      sizes: [
+        { size: 'S', stock: 2 },
+        { size: 'M', stock: 1 },
+      ],
+      tryOn: { layerUrl: sareeLayer.url, palette, anchors: { shoulderY: 0.14, shoulderSpan: 0.3667, hipY: 0.45 } },
+    },
+    {
+      ...base,
+      slug: 'test-midi',
+      name: 'Test Wrap Midi',
+      style: 'western',
+      type: 'midi',
+      occasions: ['party'],
+      price: 1890,
+      mrp: 2490,
+      color: { name: 'Black', hex: '#111111' },
+      sizes: [{ size: 'M', stock: 5 }],
+    },
+    { ...base, slug: 'test-draft', name: 'Hidden Draft', style: 'western', type: 'mini', occasions: ['party'], price: 999, mrp: 999, status: 'draft' },
+  ]);
+  await User.create({ name: 'Test Admin', email: ADMIN.email, password: await bcrypt.hash(ADMIN.password, 4), role: 'admin' });
+});
+
+afterAll(async () => {
+  await disconnectDatabase();
+  await mongo?.stop();
+});
+
+describe('health and auth', () => {
+  it('reports health and treats guests as signed out without a 401', async () => {
+    expect((await request(app).get('/api/health')).body.data.database).toBe('connected');
+    const me = await request(app).get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.data).toBeNull();
+  });
+
+  it('registers with an HTTP-only cookie and rejects duplicates and weak passwords', async () => {
+    const res = await request(app).post('/api/auth/register').send({ name: 'Aanya', email: 'Aanya@Example.test', password: 'Shopping2026' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.email).toBe('aanya@example.test');
+    expect(res.body.data.password).toBeUndefined();
+    expect(String(res.headers['set-cookie'])).toMatch(/taana_session=.+HttpOnly/i);
+    expect(res.body.data.credits.remaining).toBe(10);
+
+    expect((await request(app).post('/api/auth/register').send({ name: 'Aanya', email: 'aanya@example.test', password: 'Shopping2026' })).status).toBe(409);
+    const weak = await request(app).post('/api/auth/register').send({ name: 'B', email: 'b@example.test', password: 'short' });
+    expect(weak.status).toBe(400);
+    expect(weak.body.errors.password).toBeDefined();
+  });
+
+  it('rejects a wrong password and signs out', async () => {
+    expect((await request(app).post('/api/auth/login').send({ email: 'aanya@example.test', password: 'Wrong-2026' })).status).toBe(401);
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    expect((await agent.get('/api/auth/me')).body.data.name).toBe('Aanya');
+    await agent.post('/api/auth/logout');
+    expect((await agent.get('/api/auth/me')).body.data).toBeNull();
+  });
+});
+
+describe('catalog', () => {
+  it('lists published dresses with filters and sorting', async () => {
+    const all = await request(app).get('/api/dresses?sort=price-asc');
+    expect(all.body.data.items.map((d: { slug: string }) => d.slug)).toEqual(['test-midi', 'test-saree']);
+    const ethnic = await request(app).get('/api/dresses?style=ethnic&occasion=wedding,festive');
+    expect(ethnic.body.data.total).toBe(1);
+    const sized = await request(app).get('/api/dresses?size=S');
+    expect(sized.body.data.items.map((d: { slug: string }) => d.slug)).toEqual(['test-saree']);
+    expect((await request(app).get('/api/dresses?q=wrap')).body.data.total).toBe(1);
+    expect((await request(app).get('/api/dresses?sort=bogus')).status).toBe(400);
+  });
+
+  it('returns facets, product detail and 404 for drafts', async () => {
+    const meta = await request(app).get('/api/dresses/meta');
+    expect(meta.body.data.styles).toEqual({ ethnic: 1, western: 1 });
+    expect(meta.body.data.price).toEqual({ min: 1890, max: 9900 });
+    const detail = await request(app).get('/api/dresses/test-saree');
+    expect(detail.body.data.dress.name).toBe('Test Silk Saree');
+    expect(detail.body.data.dress.createdBy).toBeUndefined();
+    expect((await request(app).get('/api/dresses/test-draft')).status).toBe(404);
+  });
+
+  it('recommends a size and reports stock for that dress', async () => {
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    const res = await request(app).post('/api/size-finder').send({ heightCm: 163, weightKg: 56, bustCm: 86, waistCm: 71, hipCm: 94, dressId: String(saree?._id) });
+    expect(res.status).toBe(200);
+    expect(res.body.data.size).toBe('S');
+    expect(res.body.data.stock).toEqual({ S: 2, M: 1 });
+  });
+});
+
+describe('bag, checkout and orders', () => {
+  it('adds, merges, updates and removes bag items with live prices', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const id = String(saree?._id);
+
+    let res = await agent.post('/api/cart/items').send({ dressId: id, size: 'S', qty: 1 });
+    expect(res.body.data.count).toBe(1);
+    res = await agent.post('/api/cart/merge').send({ items: [{ dressId: id, size: 'S', qty: 1 }, { dressId: String(midi?._id), size: 'M', qty: 1 }] });
+    expect(res.body.data.count).toBe(3);
+    expect(res.body.data.subtotal).toBe(9900 * 2 + 1890);
+    expect(res.body.data.shipping).toBe(0);
+
+    const midiLine = res.body.data.items.find((i: { dress: { slug: string } }) => i.dress.slug === 'test-midi');
+    res = await agent.delete(`/api/cart/items/${midiLine._id}`);
+    expect(res.body.data.count).toBe(2);
+    expect((await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'XS' })).status).toBe(400);
+  });
+
+  it('places an order, reserves stock, and puts it back on cancellation', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const address = { fullName: 'Aanya Sharma', phone: '9823012345', line1: '302 Lotus Residency', city: 'Pune', state: 'Maharashtra', pincode: '411004' };
+    const res = await agent.post('/api/orders').send({ address, paymentMethod: 'upi' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.total).toBe(19800);
+    expect(res.body.data.payment.status).toBe('paid');
+    expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(0);
+    expect((await agent.get('/api/cart')).body.data.count).toBe(0);
+    expect((await agent.get('/api/auth/me')).body.data.addresses).toHaveLength(1);
+
+    const number = res.body.data.number as string;
+    expect((await agent.get('/api/orders')).body.data).toHaveLength(1);
+    const cancelled = await agent.post(`/api/orders/${number}/cancel`);
+    expect(cancelled.body.data.status).toBe('cancelled');
+    expect(cancelled.body.data.payment.status).toBe('refunded');
+    expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(2);
+  });
+
+  it('refuses to oversell the last piece', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    await agent.post('/api/cart/items').send({ dressId: String(saree?._id), size: 'M', qty: 3 });
+    const me = await agent.get('/api/auth/me');
+    const res = await agent.post('/api/orders').send({ addressId: me.body.data.addresses[0]._id, paymentMethod: 'cod' });
+    expect(res.status).toBe(409);
+    expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'M')?.stock).toBe(1);
+    await agent.delete('/api/cart');
+  });
+});
+
+describe('try-on studio', () => {
+  it('needs a session for photo try-on', async () => {
+    const res = await request(app).post('/api/tryon/photo').attach('photo', await photoJpeg(), 'me.jpg');
+    expect(res.status).toBe(401);
+  });
+
+  it('creates a Smart Pose-Fit look, charges one credit, and saves it to the gallery', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    const pose = { leftShoulder: { x: 0.38, y: 0.25 }, rightShoulder: { x: 0.62, y: 0.25 }, leftHip: { x: 0.41, y: 0.55 }, rightHip: { x: 0.59, y: 0.55 } };
+    const res = await agent
+      .post('/api/tryon/photo')
+      .field('dressId', String(saree?._id))
+      .field('pose', JSON.stringify(pose))
+      .field('adjustments', JSON.stringify({ scale: 1.05 }))
+      .attach('photo', await photoJpeg(), 'me.jpg');
+    expect(res.status).toBe(201);
+    expect(res.body.data.look.engine).toBe('smartfit');
+    expect(res.body.data.look.dress.name).toBe('Test Silk Saree');
+    expect(res.body.data.credits.remaining).toBe(9);
+    const file = path.join(env.paths.uploadDir, res.body.data.look.resultImageUrl.replace('/uploads/', ''));
+    expect((await sharp(file).metadata()).width).toBe(600);
+
+    const lookId = res.body.data.look._id as string;
+    expect((await agent.get('/api/tryon/looks')).body.data.total).toBe(0);
+    await agent.patch(`/api/tryon/looks/${lookId}`).send({ savedToGallery: true });
+    expect((await agent.get('/api/tryon/looks')).body.data.total).toBe(1);
+    expect((await request(app).get(res.body.data.look.resultImageUrl)).status).toBe(200);
+  });
+
+  it('rejects tiny photos without charging, and stops at zero credits', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    const small = await agent.post('/api/tryon/photo').field('dressId', String(saree?._id)).attach('photo', await photoJpeg(200, 200), 'tiny.jpg');
+    expect(small.status).toBe(400);
+    expect((await agent.get('/api/auth/me')).body.data.credits.remaining).toBe(9);
+
+    await User.updateOne({ email: 'aanya@example.test' }, { $set: { 'credits.used': 10, 'credits.bonus': 0 } });
+    const none = await agent.post('/api/tryon/photo').field('dressId', String(saree?._id)).attach('photo', await photoJpeg(), 'me.jpg');
+    expect(none.status).toBe(402);
+    await User.updateOne({ email: 'aanya@example.test' }, { $set: { 'credits.used': 1 } });
+  });
+
+  it('saves live snapshots for free and counts live try-ons for guests', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const png = await sharp({ create: { width: 720, height: 960, channels: 4, background: '#334455' } }).png().toBuffer();
+    const snap = await agent.post('/api/tryon/snapshot').field('dressId', String(midi?._id)).attach('image', png, 'snap.png');
+    expect(snap.status).toBe(201);
+    expect(snap.body.data.look.mode).toBe('live');
+    expect((await agent.get('/api/auth/me')).body.data.credits.remaining).toBe(9);
+
+    const tracked = await request(app).post('/api/tryon/track').send({ dressId: String(midi?._id) });
+    expect(tracked.body.data.counted).toBe(true);
+    expect((await Dress.findById(midi?._id))?.stats.tryOns).toBe(1);
+  });
+
+  it('reports the engine without exposing keys', async () => {
+    const res = await request(app).get('/api/tryon/engine');
+    expect(res.body.data).toEqual({ effective: 'smartfit', ai: false });
+  });
+});
+
+describe('account and plans', () => {
+  it('manages the wishlist, measurements and plan', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    expect((await agent.post(`/api/account/wishlist/${saree?._id}`)).body.data).toEqual([String(saree?._id)]);
+    expect((await agent.get('/api/account/wishlist')).body.data[0].slug).toBe('test-saree');
+    await agent.delete(`/api/account/wishlist/${saree?._id}`);
+    expect((await agent.get('/api/account/wishlist')).body.data).toHaveLength(0);
+
+    const m = await agent.put('/api/account/measurements').send({ heightCm: 163, weightKg: 56, bustCm: 86, waistCm: 71, hipCm: 94, fitPreference: 'regular' });
+    expect(m.body.data.measurements.suggestedSize).toBe('S');
+
+    const plan = await agent.post('/api/subscription/change').send({ plan: 'pro' });
+    expect(plan.body.data.credits).toMatchObject({ plan: 'pro', allowance: 150, remaining: 150 });
+    const cancel = await agent.post('/api/subscription/change').send({ plan: 'free' });
+    expect(cancel.body.data.credits.status).toBe('cancelled');
+  });
+});
+
+describe('admin', () => {
+  it('is closed to shoppers', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    expect((await agent.get('/api/admin/analytics')).status).toBe(403);
+    expect((await request(app).get('/api/admin/analytics')).status).toBe(401);
+  });
+
+  it('shows analytics, creates a product with a drawn layer, and manages users and orders', async () => {
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    const stats = await admin.get('/api/admin/analytics?range=30');
+    expect(stats.status).toBe(200);
+    expect(stats.body.data.series).toHaveLength(30);
+
+    const data = {
+      name: 'Admin Jade Anarkali',
+      style: 'ethnic',
+      type: 'anarkali',
+      occasions: ['festive'],
+      price: 4990,
+      mrp: 6490,
+      color: { name: 'Jade', hex: '#1f5a47' },
+      sizes: [{ size: 'M', stock: 4 }],
+      status: 'published',
+    };
+    const created = await admin.post('/api/admin/dresses').field('data', JSON.stringify(data)).attach('images', await photoJpeg(), 'jade.jpg');
+    expect(created.status).toBe(201);
+    expect(created.body.data.slug).toBe('admin-jade-anarkali');
+    expect(created.body.data.tryOn.layerUrl).toMatch(/^\/uploads\/layers\/.+\.png$/);
+    expect((await request(app).get('/api/dresses/admin-jade-anarkali')).status).toBe(200);
+
+    const badMrp = await admin.post('/api/admin/dresses').field('data', JSON.stringify({ ...data, mrp: 10 })).attach('images', await photoJpeg(), 'x.jpg');
+    expect(badMrp.status).toBe(400);
+
+    const users = await admin.get('/api/admin/users?q=aanya');
+    const shopper = users.body.data.items[0];
+    const adjusted = await admin.post(`/api/admin/users/${shopper._id}/credits`).send({ amount: 25, reason: 'Festive goodwill' });
+    expect(adjusted.body.data.bonus).toBe(25);
+    const self = await User.findOne({ email: ADMIN.email });
+    expect((await admin.patch(`/api/admin/users/${self?._id}`).send({ role: 'user' })).status).toBe(400);
+
+    const orders = await admin.get('/api/admin/orders');
+    const order = orders.body.data.items[0];
+    expect((await admin.patch(`/api/admin/orders/${order._id}/status`).send({ status: 'delivered' })).status).toBe(400);
+  });
+
+  it('switches the engine mode and falls back when a key is missing', async () => {
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    const res = await admin.put('/api/admin/engine').send({ mode: 'fashn', fallbackToSmartFit: true });
+    expect(res.body.data.mode).toBe('fashn');
+    expect(res.body.data.effective).toBe('smartfit');
+    expect(res.body.data.providers.find((p: { key: string }) => p.key === 'fashn').configured).toBe(false);
+  });
+});

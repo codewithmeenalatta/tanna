@@ -1,0 +1,27 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+
+# Secrets: never commit real credentials (only the *.example templates)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Previous version of the project, kept locally for reference only
+_legacy/
+
+# Uploaded photos, generated try-on results, cached catalog images and garment layers
+server/uploads/*
+!server/uploads/.gitkeep
+
+# MediaPipe runtime + pose model copied/downloaded by client/scripts/setup-mediapipe.mjs
+client/public/vendor/mediapipe/
+
+# Local tooling
+.claude/settings.local.json

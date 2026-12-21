@@ -1,0 +1,32 @@
+import crypto from 'node:crypto';
+
+export function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+}
+
+export function randomId(bytes = 12): string {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+
+/** Escapes user input before it is used inside a RegExp (search boxes). */
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 1849.3 -> 1849, 2310 -> 2299: prices end in 99 or 49 like a real Indian storefront. */
+export function retailRound(rupees: number): number {
+  const base = Math.max(199, Math.round(rupees));
+  const hundred = Math.floor(base / 100) * 100;
+  const candidates = [hundred - 1, hundred + 49, hundred + 99].filter((n) => n > 0);
+  return candidates.reduce((best, n) => (Math.abs(n - base) < Math.abs(best - base) ? n : best), candidates[0]);
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
