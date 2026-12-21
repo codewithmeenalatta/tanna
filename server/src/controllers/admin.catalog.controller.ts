@@ -130,6 +130,23 @@ function paletteFor(input: DressInput) {
   return input.palette ?? { base: input.color.hex, trim: shade(input.color.hex, -0.35), accent: shade(input.color.hex, 0.35), pattern: 'plain' as const };
 }
 
+type ProductImage = { url: string; alt: string; credit: string };
+
+/** Rejects an AI try-on photo that is not one of the product's photos, before anything is saved. */
+function checkAiPhoto(choice: DressInput['aiPhoto'], keptUrls: string[], uploadCount: number): void {
+  const valid = !choice || ('url' in choice ? keptUrls.includes(choice.url) : choice.upload < uploadCount);
+  if (!valid) throw ApiError.badRequest('The AI try-on photo must be one of this product\'s photos.', { aiPhoto: 'Pick one of the photos.' });
+}
+
+/**
+ * The photo the AI try-on drapes: the admin's choice, else the current photo while the product
+ * keeps it, else the main photo.
+ */
+function pickAiPhoto(choice: DressInput['aiPhoto'], images: ProductImage[], uploaded: ProductImage[], current = ''): string {
+  if (choice) return 'url' in choice ? choice.url : uploaded[choice.upload].url;
+  return images.some((img) => img.url === current) ? current : images[0].url;
+}
+
 function validatePrices(input: DressInput): void {
   if (input.mrp < input.price) throw ApiError.badRequest('MRP cannot be lower than the selling price.', { mrp: 'Must be at least the price.' });
 }
@@ -139,18 +156,19 @@ export async function adminCreateDress(req: Request, res: Response) {
   validatePrices(input);
   const files = (req.files ?? {}) as UploadedFiles;
   const slug = await uniqueSlug(input.slug ?? input.name);
-  const images = [
-    ...(input.keepImages ?? []).filter((u) => u.startsWith('https://') || u.startsWith('/uploads/')).map((url) => ({ url, alt: input.name, credit: '' })),
-    ...(await saveProductImages(files.images, slug, input.name)),
-  ];
+  const keptUrls = (input.keepImages ?? []).filter((u) => u.startsWith('https://') || u.startsWith('/uploads/'));
+  checkAiPhoto(input.aiPhoto, keptUrls, files.images?.length ?? 0);
+  const uploaded = await saveProductImages(files.images, slug, input.name);
+  const images = [...keptUrls.map((url) => ({ url, alt: input.name, credit: '' })), ...uploaded];
   if (images.length === 0) throw ApiError.badRequest('Add at least one product photo.', { images: 'Add a photo.' });
+  const aiGarmentUrl = pickAiPhoto(input.aiPhoto, images, uploaded);
 
   const palette = paletteFor(input);
   const layerFile = files.layer?.[0];
   const tryOn = {
     layerUrl: '',
     layerGenerated: !layerFile,
-    aiGarmentUrl: images[0].url,
+    aiGarmentUrl,
     palette,
     anchors: input.anchors ?? { ...DEFAULT_ANCHORS },
     defaults: { scale: 1, offsetY: 0 },
@@ -181,8 +199,11 @@ export async function adminUpdateDress(req: Request, res: Response) {
   const keep = input.keepImages ?? dress.images.map((i) => i.url);
   const kept = dress.images.filter((img) => keep.includes(img.url));
   const removed = dress.images.filter((img) => !keep.includes(img.url));
-  const images = [...kept.map((i) => ({ url: i.url, alt: i.alt || input.name, credit: i.credit })), ...(await saveProductImages(files.images, slug, input.name))];
+  checkAiPhoto(input.aiPhoto, kept.map((img) => img.url), files.images?.length ?? 0);
+  const uploaded = await saveProductImages(files.images, slug, input.name);
+  const images = [...kept.map((i) => ({ url: i.url, alt: i.alt || input.name, credit: i.credit })), ...uploaded];
   if (images.length === 0) throw ApiError.badRequest('Keep or add at least one product photo.', { images: 'Add a photo.' });
+  const aiGarmentUrl = pickAiPhoto(input.aiPhoto, images, uploaded, dress.tryOn.aiGarmentUrl);
 
   const typeChanged = input.type !== dress.type;
   const palette = input.palette ?? dress.tryOn.palette;
@@ -209,7 +230,7 @@ export async function adminUpdateDress(req: Request, res: Response) {
     isFeatured: input.isFeatured,
     images,
     'tryOn.palette': palette,
-    'tryOn.aiGarmentUrl': keep.includes(dress.tryOn.aiGarmentUrl) ? dress.tryOn.aiGarmentUrl : images[0].url,
+    'tryOn.aiGarmentUrl': aiGarmentUrl,
   });
   if (input.anchors) dress.set('tryOn.anchors', input.anchors);
 

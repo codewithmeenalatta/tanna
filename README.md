@@ -17,7 +17,8 @@ the webcam or on an uploaded photo. It comes with a shopper account area and an 
 - **Account:** profile and measurements, addresses, orders, try-on gallery, plan and credits.
 - **Admin** (`/admin`):
   - Analytics.
-  - Product editing with photo and try-on layer uploads.
+  - Product editing with photo and try-on layer uploads, and a choice of which photo the AI
+    try-on drapes.
   - Catalogue import from DummyJSON, Platzi or your own JSON feed.
   - Order status workflow.
   - Customers, plans and credits.
@@ -164,8 +165,9 @@ Then sign in as admin and open **Admin > Try-on engine**:
   they are tried.
 
 **Best results:** one person facing the camera, shoulders to knees in view, in fitted plain
-clothes. The AI drapes the product's main photo, the first one in the product editor; it
-stays the AI photo unless you remove it. Flat shots on white work best. With a lifestyle photo
+clothes. The AI drapes the photo marked **AI try-on** in the product editor, which is the main
+photo unless you pick another. A flat shot of the garment on white works best: add one to the
+product's photos and mark it, and the shop keeps showing the first photo. With a lifestyle photo
 (a model outdoors) the AI has to pick the garment out of the scene, so small details can be lost.
 Sleeves and length tend to follow what the shopper is already wearing.
 

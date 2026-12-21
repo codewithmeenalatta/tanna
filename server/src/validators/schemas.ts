@@ -191,6 +191,11 @@ export const adminDressSchema = z.object({
   /** Image URLs already on the product that should be kept (uploads add to these). */
   keepImages: z.array(z.string().max(500)).max(8).optional(),
   regenerateLayer: z.boolean().default(false),
+  /**
+   * The photo the AI try-on drapes: a photo the product keeps ({ url }) or one uploaded with this
+   * save ({ upload }, its position among the uploaded files). Left out, the current choice stays.
+   */
+  aiPhoto: z.union([z.object({ url: z.string().max(500) }), z.object({ upload: z.number().int().min(0).max(7) })]).optional(),
 });
 
 export const adminDressListQuery = z.object({

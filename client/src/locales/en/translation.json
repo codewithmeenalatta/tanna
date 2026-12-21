@@ -821,7 +821,10 @@
       "hipY": "Hip line",
       "regenerate": "Redraw the layer from these colours",
       "uploadLayer": "Upload a PNG layer",
-      "layerFile": "{{name}} will replace the layer"
+      "layerFile": "{{name}} will replace the layer",
+      "aiPhoto": "AI try-on",
+      "aiPhotoN": "AI try-on, photo {{n}}",
+      "aiPhotoHint": "AI try-on marks the photo the AI drapes onto the shopper. A flat shot of the garment on a plain background gives the most realistic result. The first photo stays the main image in the shop."
     },
     "sync": {
       "title": "Catalogue import",

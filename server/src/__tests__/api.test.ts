@@ -384,6 +384,47 @@ describe('admin', () => {
     expect((await admin.patch(`/api/admin/orders/${order._id}/status`).send({ status: 'delivered' })).status).toBe(400);
   });
 
+  it('lets admins choose which product photo the AI try-on drapes', async () => {
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    const data = {
+      name: 'Admin Linen Midi',
+      style: 'western',
+      type: 'midi',
+      occasions: ['casual'],
+      price: 2490,
+      mrp: 2990,
+      color: { name: 'Sand', hex: '#c4ab93' },
+      sizes: [{ size: 'S', stock: 3 }],
+      status: 'draft',
+    };
+    const save = (id: string, body: object) => admin.patch(`/api/admin/dresses/${id}`).field('data', JSON.stringify({ ...data, ...body }));
+
+    // A new upload can be the AI photo while another photo stays the main image.
+    const created = await admin
+      .post('/api/admin/dresses')
+      .field('data', JSON.stringify({ ...data, aiPhoto: { upload: 1 } }))
+      .attach('images', await photoJpeg(), 'on-model.jpg')
+      .attach('images', await photoJpeg(500, 700), 'flat.jpg');
+    expect(created.status).toBe(201);
+    const id = created.body.data._id as string;
+    const [main, flat] = created.body.data.images as { url: string }[];
+    expect(created.body.data.tryOn.aiGarmentUrl).toBe(flat.url);
+
+    // Saving without a choice keeps it; picking a kept photo switches to it.
+    expect((await save(id, { keepImages: [main.url, flat.url] })).body.data.tryOn.aiGarmentUrl).toBe(flat.url);
+    expect((await save(id, { keepImages: [main.url, flat.url], aiPhoto: { url: main.url } })).body.data.tryOn.aiGarmentUrl).toBe(main.url);
+
+    // Photos the product does not have are refused, and nothing changes.
+    const stranger = await save(id, { keepImages: [main.url, flat.url], aiPhoto: { url: '/uploads/dresses/not-this-one.webp' } });
+    expect(stranger.status).toBe(400);
+    expect(stranger.body.errors.aiPhoto).toBeTruthy();
+    expect((await save(id, { keepImages: [main.url, flat.url], aiPhoto: { upload: 0 } })).status).toBe(400);
+    expect((await Dress.findById(id))?.tryOn.aiGarmentUrl).toBe(main.url);
+
+    // Removing the AI photo falls back to the new main photo.
+    expect((await save(id, { keepImages: [flat.url] })).body.data.tryOn.aiGarmentUrl).toBe(flat.url);
+  });
+
   it('switches the engine mode and falls back when a key is missing', async () => {
     const admin = await signIn(ADMIN.email, ADMIN.password);
     const res = await admin.put('/api/admin/engine').send({ mode: 'fashn' });

@@ -86,6 +86,8 @@ function ProductEditor({ id }) {
   const [dress, setDress] = useState(null);
   const [keep, setKeep] = useState([]);
   const [newImages, setNewImages] = useState([]); // { file, url }
+  // The photo the AI try-on drapes: { url } of a product photo or { upload: n } of a new one.
+  const [aiPhoto, setAiPhoto] = useState(null);
   const [layerFile, setLayerFile] = useState(null); // { file, url }
   const [tryOnTouched, setTryOnTouched] = useState(false);
   const [errors, setErrors] = useState({});
@@ -98,6 +100,7 @@ function ProductEditor({ id }) {
       setDress(existing.data);
       setForm(fromDress(existing.data));
       setKeep(existing.data.images.map((i) => i.url));
+      setAiPhoto(existing.data.tryOn?.aiGarmentUrl ? { url: existing.data.tryOn.aiGarmentUrl } : null);
     }
   }, [existing.data]);
 
@@ -115,6 +118,28 @@ function ProductEditor({ id }) {
     const list = [...files].filter((f) => f.type.startsWith('image/')).slice(0, 5 - newImages.length);
     setNewImages((prev) => [...prev, ...list.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
   };
+
+  const removeNewImage = (n) => {
+    setNewImages((prev) => prev.filter((_, i) => i !== n));
+    setAiPhoto((choice) => {
+      if (!choice || !('upload' in choice) || choice.upload < n) return choice;
+      if (choice.upload > n) return { upload: choice.upload - 1 };
+      // The chosen new photo is gone: go back to the saved AI photo.
+      return dress?.tryOn?.aiGarmentUrl ? { url: dress.tryOn.aiGarmentUrl } : null;
+    });
+  };
+
+  // The AI photo as it will be saved: the choice while the product still has it, else the main photo.
+  const keptUrls = (dress?.images ?? []).map((img) => img.url).filter((url) => keep.includes(url));
+  const aiChoice =
+    aiPhoto && ('url' in aiPhoto ? keptUrls.includes(aiPhoto.url) : aiPhoto.upload < newImages.length)
+      ? aiPhoto
+      : keptUrls.length
+        ? { url: keptUrls[0] }
+        : newImages.length
+          ? { upload: 0 }
+          : null;
+  const isAiPhoto = (photo) => Boolean(aiChoice) && ('url' in photo ? aiChoice.url === photo.url : aiChoice.upload === photo.upload);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -141,6 +166,7 @@ function ProductEditor({ id }) {
       status: form.status,
       isFeatured: form.isFeatured,
       keepImages: keep,
+      ...(aiChoice ? { aiPhoto: aiChoice } : {}),
       regenerateLayer: form.regenerateLayer,
       // A new product draws its layer from the colour unless the layer settings were changed.
       ...(isNew && !tryOnTouched ? {} : { palette: form.palette, anchors: { ...form.anchors } }),
@@ -160,6 +186,7 @@ function ProductEditor({ id }) {
         setDress(res.data);
         setForm(fromDress(res.data));
         setKeep(res.data.images.map((i) => i.url));
+        setAiPhoto(res.data.tryOn?.aiGarmentUrl ? { url: res.data.tryOn.aiGarmentUrl } : null);
         setNewImages([]);
         setLayerFile(null);
       }
@@ -345,6 +372,12 @@ function ProductEditor({ id }) {
                     >
                       {kept ? <X className="size-4" aria-hidden /> : <RotateCcw className="size-4" aria-hidden />}
                     </button>
+                    <AiPhotoRadio
+                      n={n + 1}
+                      checked={kept && isAiPhoto({ url: img.url })}
+                      disabled={!kept}
+                      onChange={() => setAiPhoto({ url: img.url })}
+                    />
                   </li>
                 );
               })}
@@ -353,12 +386,17 @@ function ProductEditor({ id }) {
                   <img src={img.url} alt="" className="h-32 w-24 rounded-t-[999px] rounded-b-md object-cover ring-2 ring-jade" />
                   <button
                     type="button"
-                    onClick={() => setNewImages(newImages.filter((_, i) => i !== n))}
+                    onClick={() => removeNewImage(n)}
                     aria-label={t('admin.editor.removePhoto', { n: (dress?.images?.length ?? 0) + n + 1 })}
                     className="absolute -right-2 -top-2 grid size-8 place-items-center rounded-full border border-line bg-ivory shadow-sm hover:bg-sand"
                   >
                     <X className="size-4" aria-hidden />
                   </button>
+                  <AiPhotoRadio
+                    n={(dress?.images?.length ?? 0) + n + 1}
+                    checked={isAiPhoto({ upload: n })}
+                    onChange={() => setAiPhoto({ upload: n })}
+                  />
                 </li>
               ))}
               {newImages.length < 5 && (
@@ -374,6 +412,10 @@ function ProductEditor({ id }) {
                 </li>
               )}
             </ul>
+            <p id="ai-photo-hint" className="mt-4 text-sm text-taupe">
+              {t('admin.editor.aiPhotoHint')}
+            </p>
+            {err('aiPhoto') && <p className="mt-2 text-sm text-sindoor">{err('aiPhoto')}</p>}
             <input
               ref={photosRef}
               type="file"
@@ -505,5 +547,25 @@ function ProductEditor({ id }) {
         </div>
       </div>
     </form>
+  );
+}
+
+/** Marks the photo the AI try-on drapes onto shoppers. Radios share a name, so one is chosen. */
+function AiPhotoRadio({ n, checked, disabled = false, onChange }) {
+  const { t } = useTranslation();
+  return (
+    <label className={`mt-2 flex min-h-9 items-center gap-1.5 text-sm ${disabled ? 'text-taupe/60' : checked ? 'font-medium text-jade' : 'text-taupe'}`}>
+      <input
+        type="radio"
+        name="ai-photo"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        aria-label={t('admin.editor.aiPhotoN', { n })}
+        aria-describedby="ai-photo-hint"
+        className="size-4 accent-jade"
+      />
+      {t('admin.editor.aiPhoto')}
+    </label>
   );
 }
