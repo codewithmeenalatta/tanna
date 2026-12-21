@@ -87,8 +87,8 @@ export default function Studio() {
         </div>
       </header>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-[232px_minmax(0,1fr)_300px] xl:gap-10">
-        <section className="order-1 lg:order-2" aria-label={mode === 'live' ? t('studio.modeLive') : t('studio.modePhoto')}>
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[232px_minmax(0,1fr)_300px] xl:gap-10">
+        <section className="order-1 min-w-0 lg:order-2" aria-label={mode === 'live' ? t('studio.modeLive') : t('studio.modePhoto')}>
           <div className="mx-auto w-full max-w-[min(100%,calc((100dvh-11rem)*0.75))]">
             {!dress ? (
               <div className="flex aspect-[3/4] items-center justify-center rounded-t-[999px] rounded-b-2xl bg-sand sm:rounded-t-[320px]">
@@ -102,7 +102,7 @@ export default function Studio() {
           </div>
         </section>
 
-        <aside className="order-2 lg:sticky lg:top-28 lg:order-1 lg:self-start">
+        <aside className="order-2 min-w-0 lg:sticky lg:top-28 lg:order-1 lg:self-start">
           <h2 className="mb-3 text-[15px] font-medium">{t('studio.outfits')}</h2>
           {list.loading && !dresses.length ? (
             <Spinner />
@@ -111,7 +111,7 @@ export default function Studio() {
           )}
         </aside>
 
-        <aside className="order-3 space-y-8 lg:sticky lg:top-28 lg:self-start">
+        <aside className="order-3 min-w-0 space-y-8 lg:sticky lg:top-28 lg:self-start">
           {dress && (
             <div className="flex gap-4">
               <img src={assetUrl(dress.images?.[0]?.url)} alt="" className="h-28 w-21 shrink-0 rounded-t-[999px] rounded-b-md object-cover" />
