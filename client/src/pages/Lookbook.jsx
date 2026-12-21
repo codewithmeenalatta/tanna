@@ -161,7 +161,7 @@ function CompareTable({ a, b }) {
   ];
 
   return (
-    <div className="mt-12 overflow-x-auto">
+    <div className="relative mt-12 overflow-x-auto">
       <table className="w-full min-w-[560px] border-t border-line text-left text-[15px]">
         <tbody>
           {rows.map(([label, va, vb]) => (

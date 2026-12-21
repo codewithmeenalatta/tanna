@@ -99,7 +99,7 @@ export function Pager({ page, pages, onChange }) {
 /** A bordered table shell that scrolls sideways on small screens. */
 export function TableShell({ children, label, minWidth = 'min-w-[640px]' }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-ivory" role="region" aria-label={label} tabIndex={0}>
+    <div className="relative overflow-x-auto rounded-xl border border-line bg-ivory" role="region" aria-label={label} tabIndex={0}>
       <table className={`w-full ${minWidth} border-collapse text-sm`}>{children}</table>
     </div>
   );

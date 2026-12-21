@@ -17,8 +17,8 @@ export default function AccountLayout() {
   const { user } = useAuth();
   return (
     <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
-      <div className="grid gap-8 lg:grid-cols-[240px_1fr] lg:gap-12">
-        <aside>
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
+        <aside className="min-w-0">
           <p className="hidden font-display text-2xl lg:block">{t('account.title')}</p>
           <p className="mt-1 hidden truncate text-sm text-taupe lg:block">{user?.email}</p>
           <nav aria-label={t('account.title')} className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:mt-6 lg:overflow-visible lg:px-0">

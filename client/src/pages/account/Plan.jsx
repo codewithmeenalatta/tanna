@@ -57,7 +57,7 @@ export default function Plan() {
         ) : data.history.length === 0 ? (
           <p className="mt-4 text-taupe">{t('plans.summary.noHistory')}</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div className="relative mt-4 overflow-x-auto">
             <table className="w-full min-w-[480px] text-left text-[15px]">
               <tbody>
                 {data.history.map((row) => (

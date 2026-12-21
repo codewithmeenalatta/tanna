@@ -24,7 +24,7 @@ const FIT_OPTIONS = [
 export function SizeChart({ highlight }) {
   const { t } = useTranslation();
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[420px] text-left text-sm">
         <caption className="mb-2 text-left text-sm text-taupe">{t('sizeFinder.chart')}</caption>
         <thead>

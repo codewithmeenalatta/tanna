@@ -6,7 +6,7 @@ import { Camera, ChevronDown, Heart, LayoutDashboard, LogOut, Menu, Package, Sea
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
-import LanguageSwitch from './LanguageSwitch';
+import LanguageSwitch, { LanguageToggle } from './LanguageSwitch';
 
 export const SECTIONS = [
   { key: 'ethnic', to: '/shop?style=ethnic' },
@@ -182,7 +182,7 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-paper/95 backdrop-blur supports-[backdrop-filter]:bg-paper/85">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:h-[72px] lg:gap-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:h-[72px] lg:gap-6 lg:px-8">
         <button type="button" className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-sand lg:hidden" onClick={() => setDrawer(true)} aria-label={t('nav.menu')}>
           <Menu className="size-5" aria-hidden />
         </button>
@@ -201,7 +201,8 @@ export default function Navbar() {
             <Camera className="size-[18px]" aria-hidden />
             {t('nav.studio')}
           </Link>
-          <LanguageSwitch className="mr-1 hidden min-[360px]:inline-flex" />
+          <LanguageToggle className="sm:hidden" />
+          <LanguageSwitch className="mr-1 hidden sm:inline-flex" />
           <div className="hidden sm:block">
             <AccountMenu />
           </div>
