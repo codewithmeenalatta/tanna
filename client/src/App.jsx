@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import Layout from './components/Layout';
 import RequireAuth from './components/RequireAuth';
@@ -7,6 +7,7 @@ import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
+import { Spinner } from './components/ui';
 
 const Shop = lazy(() => import('./pages/Shop'));
 const Product = lazy(() => import('./pages/Product'));
@@ -26,6 +27,14 @@ const Orders = lazy(() => import('./pages/account/Orders'));
 const OrderDetail = lazy(() => import('./pages/account/OrderDetail'));
 const Gallery = lazy(() => import('./pages/account/Gallery'));
 const Plan = lazy(() => import('./pages/account/Plan'));
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
+const Dashboard = lazy(() => import('./pages/admin/Dashboard'));
+const Products = lazy(() => import('./pages/admin/Products'));
+const ProductEditor = lazy(() => import('./pages/admin/ProductEditor'));
+const Sync = lazy(() => import('./pages/admin/Sync'));
+const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
+const Users = lazy(() => import('./pages/admin/Users'));
+const Engine = lazy(() => import('./pages/admin/Engine'));
 
 const router = createBrowserRouter([
   {
@@ -67,6 +76,27 @@ const router = createBrowserRouter([
         ],
       },
       { path: '*', element: <NotFound /> },
+    ],
+  },
+  {
+    // The admin panel has its own layout (sidebar, no shop header or footer).
+    path: 'admin',
+    element: (
+      <Suspense fallback={<Spinner />}>
+        <RequireAuth role="admin">
+          <AdminLayout />
+        </RequireAuth>
+      </Suspense>
+    ),
+    children: [
+      { index: true, element: <Dashboard /> },
+      { path: 'products', element: <Products /> },
+      { path: 'products/new', element: <ProductEditor /> },
+      { path: 'products/:id', element: <ProductEditor /> },
+      { path: 'sync', element: <Sync /> },
+      { path: 'orders', element: <AdminOrders /> },
+      { path: 'users', element: <Users /> },
+      { path: 'engine', element: <Engine /> },
     ],
   },
 ]);

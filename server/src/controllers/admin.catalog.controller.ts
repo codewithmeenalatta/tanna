@@ -111,6 +111,21 @@ async function drawLayer(dress: Pick<IDress, 'type' | 'tryOn'>, slug: string): P
   return (await savePng(await renderGarmentPng(dress.type, dress.tryOn.palette), 'layers', `${slug}-${randomId(3)}`)).url;
 }
 
+/**
+ * Deletes upload files that nothing references any more. A photo can be shared between products
+ * (keepImages accepts any upload URL) and order lines keep a copy of the product photo URL, so a
+ * file is only removed once no product and no order uses it.
+ */
+async function removeUnreferenced(urls: string[]): Promise<void> {
+  for (const url of new Set(urls.filter((u) => u.startsWith('/uploads/')))) {
+    const [inProduct, inOrder] = await Promise.all([
+      Dress.exists({ $or: [{ 'images.url': url }, { 'tryOn.layerUrl': url }, { 'tryOn.aiGarmentUrl': url }] }),
+      Order.exists({ 'items.image': url }),
+    ]);
+    if (!inProduct && !inOrder) await removeUpload(url);
+  }
+}
+
 function paletteFor(input: DressInput) {
   return input.palette ?? { base: input.color.hex, trim: shade(input.color.hex, -0.35), accent: shade(input.color.hex, 0.35), pattern: 'plain' as const };
 }
@@ -205,10 +220,7 @@ export async function adminUpdateDress(req: Request, res: Response) {
   }
   await dress.save();
 
-  await Promise.all([
-    ...removed.map((img) => removeUpload(img.url)),
-    dress.tryOn.layerUrl !== oldLayer ? removeUpload(oldLayer) : Promise.resolve(),
-  ]);
+  await removeUnreferenced([...removed.map((img) => img.url), ...(dress.tryOn.layerUrl !== oldLayer ? [oldLayer] : [])]);
   return ok(res, dress, 200, 'Product saved.');
 }
 
@@ -221,7 +233,7 @@ export async function adminDeleteDress(req: Request, res: Response) {
     throw ApiError.conflict('This product appears in orders, so it cannot be deleted. Archive it instead to hide it from the shop.');
   }
   await dress.deleteOne();
-  await Promise.all([...dress.images.map((i) => removeUpload(i.url)), removeUpload(dress.tryOn.layerUrl)]);
+  await removeUnreferenced([...dress.images.map((i) => i.url), dress.tryOn.layerUrl]);
   return ok(res, { id }, 200, 'Product deleted.');
 }
 

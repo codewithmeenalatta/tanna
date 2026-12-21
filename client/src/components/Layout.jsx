@@ -68,7 +68,7 @@ export default function Layout() {
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only z-[70] rounded bg-ink px-4 py-2 text-ivory focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
-        Skip to content
+        {t('common.skip')}
       </a>
       <p className="bg-jade px-4 py-2 text-center text-[13px] text-ivory sm:text-sm">{t('announce')}</p>
       <Navbar />
