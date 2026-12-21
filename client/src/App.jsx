@@ -17,6 +17,7 @@ const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
 const Pricing = lazy(() => import('./pages/Pricing'));
 const Lookbook = lazy(() => import('./pages/Lookbook'));
+const Studio = lazy(() => import('./pages/Studio'));
 const AccountLayout = lazy(() => import('./pages/account/AccountLayout'));
 const Overview = lazy(() => import('./pages/account/Overview'));
 const Profile = lazy(() => import('./pages/account/Profile'));
@@ -47,6 +48,7 @@ const router = createBrowserRouter([
       { path: 'register', element: <Register /> },
       { path: 'pricing', element: <Pricing /> },
       { path: 'lookbook', element: <Lookbook /> },
+      { path: 'studio', element: <Studio /> },
       {
         path: 'account',
         element: (
