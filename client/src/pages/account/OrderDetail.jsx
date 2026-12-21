@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, CircleCheck } from 'lucide-react';
+import { AddressText } from '../../components/AddressForm';
+import { ErrorState, Spinner } from '../../components/ui';
+import { useToast } from '../../context/ToastContext';
+import { assetUrl, errorMessage, post } from '../../lib/api';
+import { formatDate, formatDateTime, formatINR } from '../../lib/format';
+import { useApi, useTitle } from '../../lib/useApi';
+import { StatusBadge } from './Orders';
+
+const FLOW = ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
+
+function Tracker({ order }) {
+  const { t, i18n } = useTranslation();
+  const reached = Object.fromEntries(order.timeline.map((e) => [e.status, e]));
+  const steps = order.status === 'cancelled' ? [...order.timeline.map((e) => e.status)] : FLOW;
+  const currentIndex = steps.indexOf(order.status);
+
+  return (
+    <ol className="relative">
+      {steps.map((status, i) => {
+        const event = reached[status];
+        const done = i <= currentIndex;
+        const last = i === steps.length - 1;
+        return (
+          <li key={status} className="relative grid grid-cols-[28px_1fr] gap-4 pb-6 last:pb-0">
+            {!last ? <span className={`absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-0.5 ${i < currentIndex ? 'bg-jade' : 'bg-line'}`} aria-hidden /> : null}
+            <span
+              className={`relative z-10 mt-0.5 grid size-7 place-items-center rounded-full border-2 ${
+                status === 'cancelled' ? 'border-sindoor bg-sindoor' : done ? 'border-jade bg-jade' : 'border-line bg-paper'
+              }`}
+              aria-hidden
+            >
+              {done ? <span className="size-2 rounded-full bg-ivory" /> : null}
+            </span>
+            <div>
+              <p className={`font-medium ${done ? 'text-ink' : 'text-taupe'}`}>
+                {t(`orders.status.${status}`)}
+                {i === currentIndex ? <span className="sr-only"> (current)</span> : null}
+              </p>
+              {event ? (
+                <p className="text-sm text-taupe">
+                  {formatDateTime(event.at, i18n.language)}
+                  {event.note ? `. ${event.note}` : ''}
+                </p>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function OrderDetail() {
+  const { number } = useParams();
+  const [params] = useSearchParams();
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  const { data: order, error, loading, reload, setData } = useApi(`/orders/${number}`);
+  const [busy, setBusy] = useState(false);
+  useTitle(t('orders.number', { number }));
+
+  if (loading && !order) return <Spinner />;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+
+  const cancel = async () => {
+    if (!window.confirm(t('orders.cancelConfirm'))) return;
+    setBusy(true);
+    try {
+      const res = await post(`/orders/${number}/cancel`);
+      setData(res.data);
+      toast.success(t('toast.orderCancelled'));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <Link to="/account/orders" className="inline-flex min-h-10 items-center gap-2 text-sm text-taupe hover:text-ink">
+        <ArrowLeft className="size-4" aria-hidden />
+        {t('orders.title')}
+      </Link>
+
+      {params.get('placed') ? (
+        <div role="status" className="mt-3 flex gap-3 rounded-2xl border border-jade/30 bg-jade-tint/60 p-5">
+          <CircleCheck className="mt-0.5 size-6 shrink-0 text-jade" aria-hidden />
+          <div>
+            <p className="font-display text-2xl">{t('orders.placed')}</p>
+            <p className="text-taupe">{t('orders.placedBody')}</p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl">{t('orders.number', { number: order.number })}</h1>
+          <p className="mt-1 text-taupe">{t('orders.placedOn', { date: formatDate(order.createdAt, i18n.language) })}</p>
+        </div>
+        <StatusBadge status={order.status} />
+      </div>
+
+      <div className="mt-8 grid gap-8 xl:grid-cols-[1.2fr_1fr]">
+        <section aria-labelledby="track-title" className="rounded-2xl border border-line p-6">
+          <h2 id="track-title" className="font-display text-xl">
+            {t('orders.tracking')}
+          </h2>
+          {!['delivered', 'cancelled'].includes(order.status) ? (
+            <p className="mt-1 text-sm text-jade">{t('orders.expected', { date: formatDate(order.expectedBy, i18n.language) })}</p>
+          ) : null}
+          <div className="mt-6">
+            <Tracker order={order} />
+          </div>
+          {['placed', 'confirmed'].includes(order.status) ? (
+            <button type="button" className="btn btn-ghost mt-6 text-sindoor hover:bg-sindoor-tint" onClick={cancel} disabled={busy}>
+              {t('orders.cancel')}
+            </button>
+          ) : null}
+        </section>
+
+        <div className="space-y-6">
+          <section aria-labelledby="items-title" className="rounded-2xl border border-line p-6">
+            <h2 id="items-title" className="font-display text-xl">
+              {t('checkout.items')}
+            </h2>
+            <ul className="mt-4 space-y-4">
+              {order.items.map((item) => (
+                <li key={`${item.slug}-${item.size}`} className="flex gap-4">
+                  <Link to={`/product/${item.slug}`} className="shrink-0">
+                    <img src={assetUrl(item.image)} alt="" className="h-24 w-18 rounded-md object-cover" />
+                  </Link>
+                  <div className="min-w-0 flex-1 text-[15px]">
+                    <Link to={`/product/${item.slug}`} className="hover:underline">
+                      {item.name}
+                    </Link>
+                    <p className="text-sm text-taupe">
+                      {t('cart.size')} {item.size}, {t('cart.qty')} {item.qty}
+                    </p>
+                  </div>
+                  <p className="text-[15px]">{formatINR(item.unitPrice * item.qty)}</p>
+                </li>
+              ))}
+            </ul>
+            <dl className="mt-5 space-y-2 border-t border-line pt-4 text-[15px]">
+              <div className="flex justify-between">
+                <dt className="text-taupe">{t('cart.subtotal')}</dt>
+                <dd>{formatINR(order.subtotal)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-taupe">{t('cart.shipping')}</dt>
+                <dd>{order.shipping ? formatINR(order.shipping) : t('common.free')}</dd>
+              </div>
+              <div className="flex justify-between font-medium">
+                <dt>{t('cart.total')}</dt>
+                <dd>{formatINR(order.total)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="grid gap-6 rounded-2xl border border-line p-6 sm:grid-cols-2">
+            <div>
+              <h2 className="mb-2 text-sm font-medium text-taupe">{t('orders.deliverTo')}</h2>
+              <AddressText address={order.address} />
+            </div>
+            <div>
+              <h2 className="mb-2 text-sm font-medium text-taupe">{t('orders.paymentInfo')}</h2>
+              <p>{t(`orders.payment.${order.payment.method}`)}</p>
+              <p className="text-sm text-taupe">{t(`orders.paymentStatus.${order.payment.status}`)}</p>
+              {order.payment.reference ? <p className="mt-1 text-sm text-taupe">{t('orders.reference', { ref: order.payment.reference })}</p> : null}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

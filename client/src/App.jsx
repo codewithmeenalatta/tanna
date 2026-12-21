@@ -1,0 +1,82 @@
+import { lazy } from 'react';
+import { createBrowserRouter, RouterProvider } from 'react-router';
+import Layout from './components/Layout';
+import RequireAuth from './components/RequireAuth';
+import { AuthProvider } from './context/AuthContext';
+import { CartProvider } from './context/CartContext';
+import { ToastProvider } from './context/ToastContext';
+import Home from './pages/Home';
+import NotFound from './pages/NotFound';
+
+const Shop = lazy(() => import('./pages/Shop'));
+const Product = lazy(() => import('./pages/Product'));
+const Wishlist = lazy(() => import('./pages/Wishlist'));
+const Cart = lazy(() => import('./pages/Cart'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const Pricing = lazy(() => import('./pages/Pricing'));
+const Lookbook = lazy(() => import('./pages/Lookbook'));
+const AccountLayout = lazy(() => import('./pages/account/AccountLayout'));
+const Overview = lazy(() => import('./pages/account/Overview'));
+const Profile = lazy(() => import('./pages/account/Profile'));
+const Addresses = lazy(() => import('./pages/account/Addresses'));
+const Orders = lazy(() => import('./pages/account/Orders'));
+const OrderDetail = lazy(() => import('./pages/account/OrderDetail'));
+const Gallery = lazy(() => import('./pages/account/Gallery'));
+const Plan = lazy(() => import('./pages/account/Plan'));
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: 'shop', element: <Shop /> },
+      { path: 'product/:slug', element: <Product /> },
+      { path: 'wishlist', element: <Wishlist /> },
+      { path: 'bag', element: <Cart /> },
+      {
+        path: 'checkout',
+        element: (
+          <RequireAuth>
+            <Checkout />
+          </RequireAuth>
+        ),
+      },
+      { path: 'login', element: <Login /> },
+      { path: 'register', element: <Register /> },
+      { path: 'pricing', element: <Pricing /> },
+      { path: 'lookbook', element: <Lookbook /> },
+      {
+        path: 'account',
+        element: (
+          <RequireAuth>
+            <AccountLayout />
+          </RequireAuth>
+        ),
+        children: [
+          { index: true, element: <Overview /> },
+          { path: 'profile', element: <Profile /> },
+          { path: 'addresses', element: <Addresses /> },
+          { path: 'orders', element: <Orders /> },
+          { path: 'orders/:number', element: <OrderDetail /> },
+          { path: 'gallery', element: <Gallery /> },
+          { path: 'plan', element: <Plan /> },
+        ],
+      },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+]);
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AuthProvider>
+        <CartProvider>
+          <RouterProvider router={router} />
+        </CartProvider>
+      </AuthProvider>
+    </ToastProvider>
+  );
+}

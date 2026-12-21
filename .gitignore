@@ -20,7 +20,7 @@ _legacy/
 server/uploads/*
 !server/uploads/.gitkeep
 
-# MediaPipe runtime + pose model copied/downloaded by client/scripts/setup-mediapipe.mjs
+# MediaPipe runtime + pose model copied/downloaded by client/scripts/copy-mediapipe.mjs (runs on npm install)
 client/public/vendor/mediapipe/
 
 # Local tooling
