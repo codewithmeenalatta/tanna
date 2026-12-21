@@ -43,6 +43,7 @@ export default function Checkout() {
     return (
       <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
         <EmptyState
+          as="h1"
           title={t('cart.emptyTitle')}
           body={t('checkout.emptyBag')}
           action={

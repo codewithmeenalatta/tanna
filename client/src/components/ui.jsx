@@ -47,11 +47,12 @@ export function Spinner({ label, className = '' }) {
   );
 }
 
-export function EmptyState({ title, body, action }) {
+/** `as="h1"` when the empty state is the whole page (404, empty checkout). */
+export function EmptyState({ title, body, action, as: Heading = 'h2' }) {
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       <div className="arch mx-auto mb-6 h-24 w-16 border border-line bg-sand/60" aria-hidden />
-      <h2 className="font-display text-2xl text-ink">{title}</h2>
+      <Heading className="font-display text-2xl text-ink">{title}</Heading>
       {body ? <p className="mt-2 text-taupe">{body}</p> : null}
       {action ? <div className="mt-6">{action}</div> : null}
     </div>

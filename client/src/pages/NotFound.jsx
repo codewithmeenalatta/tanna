@@ -9,6 +9,7 @@ export default function NotFound() {
   return (
     <div className="px-4 py-10">
       <EmptyState
+        as="h1"
         title={t('notFound.title')}
         body={t('notFound.body')}
         action={
