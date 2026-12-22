@@ -24,7 +24,7 @@ import type {
   engineUpdateSchema,
   orderStatusSchema,
 } from '../validators/schemas';
-import { restock } from './order.controller';
+import { moveOrder } from './order.controller';
 
 /* ------------------------------ Analytics ---------------------------- */
 
@@ -84,14 +84,9 @@ export async function adminUpdateOrderStatus(req: Request, res: Response) {
   if (!NEXT_STATUS[order.status].includes(body.status)) {
     throw ApiError.badRequest(`An order that is "${order.status.replace(/_/g, ' ')}" cannot move to "${body.status.replace(/_/g, ' ')}".`);
   }
-  order.status = body.status;
-  order.timeline.push({ status: body.status, at: new Date(), note: body.note });
-  if (body.status === 'delivered' && order.payment.method === 'cod') order.payment.status = 'paid';
-  if (body.status === 'cancelled' && order.payment.status === 'paid') order.payment.status = 'refunded';
-  await order.save();
-  if (body.status === 'cancelled') await restock(order.items);
-  await order.populate('user', 'name email');
-  return ok(res, order, 200, 'Order updated.');
+  const moved = await moveOrder(order, [order.status], body.status, body.note);
+  await moved.populate('user', 'name email');
+  return ok(res, moved, 200, 'Order updated.');
 }
 
 /* -------------------------------- Users ------------------------------ */

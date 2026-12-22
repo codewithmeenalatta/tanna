@@ -235,7 +235,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 38 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 39 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview of it |

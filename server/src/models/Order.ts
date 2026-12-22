@@ -39,6 +39,8 @@ export interface IOrder {
   status: OrderStatus;
   timeline: { status: OrderStatus; at: Date; note: string }[];
   expectedBy: Date;
+  /** Sent by the checkout page, once per checkout attempt, so a retried request returns the same order. */
+  idempotencyKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,9 +96,9 @@ const orderSchema = new Schema<IOrder>(
       ),
     ],
     expectedBy: { type: Date, required: true },
+    idempotencyKey: { type: String, unique: true, sparse: true },
   },
-  // A save from a stale copy fails, so two cancellations cannot both put the stock back.
-  { timestamps: true, optimisticConcurrency: true },
+  { timestamps: true },
 );
 
 orderSchema.index({ user: 1, createdAt: -1 });

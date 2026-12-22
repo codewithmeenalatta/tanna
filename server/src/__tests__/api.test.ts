@@ -7,10 +7,12 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
+import { shippingFor } from '../controllers/cart.controller';
 import { connectDatabase, disconnectDatabase } from '../config/db';
 import { env } from '../config/env';
 import { Dress } from '../models/Dress';
 import { CreditTxn } from '../models/misc';
+import { Order } from '../models/Order';
 import { User } from '../models/User';
 import { renderGarmentPng } from '../services/garmentArt';
 import { ensureUploadDirs, savePng } from '../services/storage';
@@ -234,6 +236,41 @@ describe('bag, checkout and orders', () => {
     expect((await agent.get('/api/cart')).body.data.count).toBe(3); // a failed order leaves the bag as it was
     await agent.delete('/api/cart');
   });
+
+  it('prices orders from the catalogue only and answers a resent checkout with the same order', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1, price: 1, unitPrice: 1 });
+    const me = await agent.get('/api/auth/me');
+    const key = 'checkout-7f3a9c21-b6e4-4d0e-9a51';
+    // Totals and prices a tampered browser might send; the server must not use any of them.
+    const tampered = {
+      addressId: me.body.data.addresses[0]._id,
+      paymentMethod: 'cod',
+      idempotencyKey: key,
+      items: [{ dress: String(midi?._id), size: 'M', qty: 1, unitPrice: 1, mrp: 1 }],
+      subtotal: 1,
+      shipping: 0,
+      discount: 99999,
+      total: 1,
+    };
+    const first = await agent.post('/api/orders').send(tampered);
+    expect(first.status).toBe(201);
+    expect(first.body.data.items[0].unitPrice).toBe(1890);
+    expect(first.body.data.subtotal).toBe(1890);
+    expect(first.body.data.discount).toBe(0);
+    expect(first.body.data.shipping).toBe(shippingFor(1890));
+    expect(first.body.data.total).toBe(1890 + shippingFor(1890));
+
+    // The same attempt sent again (its answer was lost) gets that order back, even with a refilled bag.
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const resent = await agent.post('/api/orders').send(tampered);
+    expect(resent.status).toBe(200);
+    expect(resent.body.data.number).toBe(first.body.data.number);
+    expect(await Order.countDocuments({ idempotencyKey: key })).toBe(1);
+    expect((await agent.get('/api/cart')).body.data.count).toBe(1);
+    await agent.delete('/api/cart');
+  });
 });
 
 describe('try-on studio', () => {
@@ -429,7 +466,25 @@ describe('admin', () => {
 
     const orders = await admin.get('/api/admin/orders');
     const order = orders.body.data.items[0];
+    expect(order.status).toBe('placed'); // the cash-on-delivery order from the checkout test
     expect((await admin.patch(`/api/admin/orders/${order._id}/status`).send({ status: 'delivered' })).status).toBe(400);
+    const midiStock = async () => (await Dress.findOne({ slug: 'test-midi' }))?.sizes.find((s) => s.size === 'M')?.stock;
+    const before = await midiStock();
+    const confirmed = await admin.patch(`/api/admin/orders/${order._id}/status`).send({ status: 'confirmed', note: 'Called the shopper' });
+    expect(confirmed.body.data.status).toBe('confirmed');
+    expect(confirmed.body.data.user.email).toBe('aanya@example.test');
+    // Admin and shopper cancel at once: one wins, the stock goes back once, cash on delivery stays unpaid.
+    const shopper2 = await signIn('aanya@example.test', 'Shopping2026');
+    const both = await Promise.all([
+      admin.patch(`/api/admin/orders/${order._id}/status`).send({ status: 'cancelled' }),
+      shopper2.post(`/api/orders/${order.number}/cancel`),
+    ]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(await midiStock()).toBe(before! + 1);
+    const final = await Order.findById(order._id).lean();
+    expect(final?.status).toBe('cancelled');
+    expect(final?.payment.status).toBe('pending');
+    expect(final?.timeline.map((t) => t.status)).toEqual(['placed', 'confirmed', 'cancelled']);
   });
 
   it('lets admins choose which product photo the AI try-on drapes', async () => {

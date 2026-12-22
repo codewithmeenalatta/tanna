@@ -29,9 +29,32 @@ export async function restock(items: Pick<IOrderItem, 'dress' | 'size' | 'qty'>[
   );
 }
 
+/**
+ * Moves an order to `to` in one write, and only while its status is still one of `from`, so two requests
+ * (a double click, the shopper and an admin at once) cannot both cancel it and put the stock back twice.
+ */
+export async function moveOrder(order: OrderDocument, from: OrderStatus[], to: OrderStatus, note = ''): Promise<OrderDocument> {
+  const { method, status: paidStatus } = order.payment;
+  const payment = to === 'cancelled' && paidStatus === 'paid' ? 'refunded' : to === 'delivered' && method === 'cod' ? 'paid' : paidStatus;
+  const moved = await Order.findOneAndUpdate(
+    { _id: order._id, status: { $in: from } },
+    { $set: { status: to, 'payment.status': payment }, $push: { timeline: { status: to, at: new Date(), note } } },
+    { new: true },
+  );
+  if (!moved) throw ApiError.conflict('This order was changed at the same moment by someone else. Reload and try again.');
+  if (to === 'cancelled') await restock(moved.items);
+  return moved;
+}
+
 export async function createOrder(req: Request, res: Response) {
   const user = currentUser(req);
   const body = req.body as z.infer<typeof orderCreateSchema>;
+
+  // A resent checkout (lost response, slow network retry) gets the order it already placed, not a second one.
+  if (body.idempotencyKey) {
+    const placed = await Order.findOne({ user: user._id, idempotencyKey: body.idempotencyKey });
+    if (placed) return ok(res, placed, 200, 'Order placed.');
+  }
 
   const address = body.addressId ? user.addresses.find((a) => String(a._id) === body.addressId) : body.address;
   if (!address) throw ApiError.badRequest('Choose a delivery address.', { addressId: 'Address not found.' });
@@ -108,9 +131,12 @@ export async function createOrder(req: Request, res: Response) {
           status: 'placed',
           timeline: [{ status: 'placed', at: now, note: paid ? 'Payment received (test mode).' : 'Cash on delivery.' }],
           expectedBy: new Date(now.getTime() + 5 * 86_400_000),
+          idempotencyKey: body.idempotencyKey,
         });
       } catch (err) {
-        if ((err as { code?: number }).code !== 11000 || attempt === 2) {
+        // Try again only when the random order number was taken, not when the checkout key was.
+        const dup = err as { code?: number; keyPattern?: object };
+        if (dup.code !== 11000 || !('number' in (dup.keyPattern ?? {})) || attempt === 2) {
           await restock(reserved);
           throw err;
         }
@@ -146,13 +172,9 @@ export async function getMyOrder(req: Request, res: Response) {
 export async function cancelMyOrder(req: Request, res: Response) {
   const order = await Order.findOne({ user: currentUser(req)._id, number: String(req.params.number ?? '') });
   if (!order) throw ApiError.notFound('Order not found.');
+  if (order.status === 'cancelled') throw ApiError.badRequest('This order is already cancelled.');
   if (!CANCELLABLE.includes(order.status)) {
     throw ApiError.badRequest('This order has already been packed, so it can no longer be cancelled. You can return it after delivery.');
   }
-  order.status = 'cancelled';
-  order.timeline.push({ status: 'cancelled', at: new Date(), note: 'Cancelled by you.' });
-  if (order.payment.status === 'paid') order.payment.status = 'refunded';
-  await order.save();
-  await restock(order.items);
-  return ok(res, order, 200, 'Order cancelled.');
+  return ok(res, await moveOrder(order, CANCELLABLE, 'cancelled', 'Cancelled by you.'), 200, 'Order cancelled.');
 }

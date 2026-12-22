@@ -121,6 +121,7 @@ export const orderCreateSchema = z
     addressId: objectId.optional(),
     address: addressSchema.optional(),
     paymentMethod: z.enum(PAYMENT_METHODS),
+    idempotencyKey: z.string().trim().min(16).max(64).optional(),
   })
   .refine((v) => v.addressId || v.address, { message: 'Choose a delivery address.', path: ['addressId'] });
 

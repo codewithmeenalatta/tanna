@@ -31,6 +31,9 @@ export default function Checkout() {
   const [newAddress, setNewAddress] = useState(null);
   const [method, setMethod] = useState('cod');
   const [busy, setBusy] = useState(false);
+  // One key per checkout attempt: a retried request gets the same order back instead of a second one.
+  // randomUUID exists only on HTTPS and localhost; without it the server's bag lock still stops doubles.
+  const [idempotencyKey] = useState(() => globalThis.crypto?.randomUUID?.());
   const [errors, setErrors] = useState({});
 
   // The cart may have changed in another tab; make sure totals are current.
@@ -65,7 +68,7 @@ export default function Checkout() {
     setBusy(true);
     setErrors({});
     try {
-      const body = addressId === 'new' ? { address, paymentMethod: method } : { addressId, paymentMethod: method };
+      const body = addressId === 'new' ? { address, paymentMethod: method, idempotencyKey } : { addressId, paymentMethod: method, idempotencyKey };
       const res = await post('/orders', body);
       await Promise.all([refreshCart(), refresh()]);
       navigate(`/account/orders/${res.data.number}?placed=1`, { replace: true });
