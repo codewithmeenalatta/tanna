@@ -9,6 +9,7 @@ import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { assetUrl, errorMessage, fieldErrors, post } from '../lib/api';
 import { formatINR } from '../lib/format';
+import { payOnline } from '../lib/razorpay';
 import { useTitle } from '../lib/useApi';
 import { OrderSummary } from './Cart';
 
@@ -69,9 +70,17 @@ export default function Checkout() {
     setErrors({});
     try {
       const body = addressId === 'new' ? { address, paymentMethod: method, idempotencyKey } : { addressId, paymentMethod: method, idempotencyKey };
-      const res = await post('/orders', body);
+      const { data: order } = await post('/orders', body);
+      if (order.checkout) {
+        // The order is placed and its stock held; it is confirmed only once the server verifies the payment.
+        const paid = await payOnline(order.checkout, { description: t('pay.orderDescription', { number: order.number }), user, method }).catch((err) => {
+          toast.error(errorMessage(err));
+          return null;
+        });
+        if (paid) toast.success(t('pay.orderPaid'));
+      }
       await Promise.all([refreshCart(), refresh()]);
-      navigate(`/account/orders/${res.data.number}?placed=1`, { replace: true });
+      navigate(`/account/orders/${order.number}?placed=1`, { replace: true });
     } catch (err) {
       const fe = fieldErrors(err);
       // Address field errors come back as address.fullName etc.

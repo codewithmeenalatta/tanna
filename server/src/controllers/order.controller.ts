@@ -6,6 +6,7 @@ import { currentUser } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { Cart } from '../models/misc';
 import { Order, type IOrderItem, type OrderDocument } from '../models/Order';
+import { onlinePaymentsSimulated, openPayment, pendingCheckout, type CheckoutInfo } from '../services/payments';
 import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
 import { randomId } from '../utils/text';
@@ -53,8 +54,12 @@ export async function createOrder(req: Request, res: Response) {
   // A resent checkout (lost response, slow network retry) gets the order it already placed, not a second one.
   if (body.idempotencyKey) {
     const placed = await Order.findOne({ user: user._id, idempotencyKey: body.idempotencyKey });
-    if (placed) return ok(res, placed, 200, 'Order placed.');
+    if (placed) return ok(res, { ...placed.toJSON(), checkout: await pendingCheckout(placed) }, 200, 'Order placed.');
   }
+
+  // Online orders wait for a verified Razorpay payment; without keys (development, tests) it is simulated.
+  const online = body.paymentMethod !== 'cod';
+  const paidNow = online && onlinePaymentsSimulated();
 
   const address = body.addressId ? user.addresses.find((a) => String(a._id) === body.addressId) : body.address;
   if (!address) throw ApiError.badRequest('Choose a delivery address.', { addressId: 'Address not found.' });
@@ -64,6 +69,7 @@ export async function createOrder(req: Request, res: Response) {
   if (!cart) throw ApiError.badRequest('Your bag is empty.');
 
   let order: OrderDocument | null = null;
+  let checkout: CheckoutInfo | null = null;
   try {
     const dresses = await Dress.find({ _id: { $in: cart.items.map((i) => i.dress) } }).lean();
     const byId = new Map(dresses.map((d) => [String(d._id), d]));
@@ -100,8 +106,8 @@ export async function createOrder(req: Request, res: Response) {
 
     const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
     const shipping = shippingFor(subtotal);
-    const paid = body.paymentMethod !== 'cod';
     const now = new Date();
+    const note = paidNow ? 'Payment received (test mode).' : online ? 'Waiting for the online payment.' : 'Cash on delivery.';
 
     for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
       try {
@@ -124,12 +130,12 @@ export async function createOrder(req: Request, res: Response) {
           total: subtotal + shipping,
           payment: {
             method: body.paymentMethod,
-            status: paid ? 'paid' : 'pending',
-            // Payments are simulated in this build: no card or UPI details are collected.
-            reference: paid ? `TEST-${body.paymentMethod.toUpperCase()}-${randomId(4).toUpperCase()}` : '',
+            status: paidNow ? 'paid' : 'pending',
+            // A simulated payment collects no card or UPI details.
+            reference: paidNow ? `TEST-${body.paymentMethod.toUpperCase()}-${randomId(4).toUpperCase()}` : '',
           },
           status: 'placed',
-          timeline: [{ status: 'placed', at: now, note: paid ? 'Payment received (test mode).' : 'Cash on delivery.' }],
+          timeline: [{ status: 'placed', at: now, note }],
           expectedBy: new Date(now.getTime() + 5 * 86_400_000),
           idempotencyKey: body.idempotencyKey,
         });
@@ -141,6 +147,16 @@ export async function createOrder(req: Request, res: Response) {
           throw err;
         }
       }
+    }
+
+    if (online && !paidNow && order) {
+      const placedOrder = order;
+      // The amount in paise comes from the order the server just priced, never from the browser.
+      checkout = await openPayment({ user: user._id, purpose: 'order', order: placedOrder._id, plan: null, amount: placedOrder.total * 100 }).catch(async (err: unknown) => {
+        await Order.deleteOne({ _id: placedOrder._id });
+        await restock(reserved);
+        throw err;
+      });
     }
   } catch (err) {
     // Put the bag back; nothing was ordered.
@@ -155,7 +171,28 @@ export async function createOrder(req: Request, res: Response) {
     await user.save();
   }
 
-  return created(res, order, 'Order placed.');
+  return created(res, { ...order!.toJSON(), checkout }, checkout ? 'Order placed. Complete the payment to confirm it.' : 'Order placed.');
+}
+
+/** The open payment of an online order the shopper did not finish paying. */
+export async function payMyOrder(req: Request, res: Response) {
+  const order = await Order.findOne({ user: currentUser(req)._id, number: String(req.params.number ?? '') });
+  if (!order) throw ApiError.notFound('Order not found.');
+  const checkout = await pendingCheckout(order);
+  if (!checkout) throw ApiError.badRequest('This order has nothing left to pay.');
+  return ok(res, checkout);
+}
+
+/** Cancels online orders left unpaid for 30 minutes, so their stock goes back on sale. */
+export async function expireUnpaidOrders(): Promise<number> {
+  const stale = await Order.find({
+    status: 'placed',
+    'payment.method': { $ne: 'cod' },
+    'payment.status': 'pending',
+    createdAt: { $lt: new Date(Date.now() - 30 * 60_000) },
+  }).limit(100);
+  for (const order of stale) await moveOrder(order, ['placed'], 'cancelled', 'The online payment was not completed within 30 minutes.').catch(() => undefined);
+  return stale.length;
 }
 
 export async function listMyOrders(req: Request, res: Response) {

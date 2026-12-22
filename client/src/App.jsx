@@ -16,6 +16,8 @@ const Cart = lazy(() => import('./pages/Cart'));
 const Checkout = lazy(() => import('./pages/Checkout'));
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const Pricing = lazy(() => import('./pages/Pricing'));
 const Lookbook = lazy(() => import('./pages/Lookbook'));
 const Studio = lazy(() => import('./pages/Studio'));
@@ -55,6 +57,15 @@ const router = createBrowserRouter([
       },
       { path: 'login', element: <Login /> },
       { path: 'register', element: <Register /> },
+      {
+        path: 'verify-email',
+        element: (
+          <RequireAuth>
+            <VerifyEmail />
+          </RequireAuth>
+        ),
+      },
+      { path: 'forgot-password', element: <ForgotPassword /> },
       { path: 'pricing', element: <Pricing /> },
       { path: 'lookbook', element: <Lookbook /> },
       { path: 'studio', element: <Studio /> },

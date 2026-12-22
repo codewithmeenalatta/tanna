@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type Request } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { errorHandler, notFound } from './middlewares/errorHandler';
@@ -18,11 +18,13 @@ export function createApp(): Express {
         directives: {
           defaultSrc: ["'self'"],
           // MediaPipe pose detection runs as WebAssembly; the CDN is only a fallback.
-          scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://cdn.jsdelivr.net'],
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-          connectSrc: ["'self'", 'https://cdn.jsdelivr.net', 'https://storage.googleapis.com'],
+          connectSrc: ["'self'", 'https://cdn.jsdelivr.net', 'https://storage.googleapis.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+          // Razorpay Checkout opens in a frame.
+          frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
           mediaSrc: ["'self'", 'blob:'],
           workerSrc: ["'self'", 'blob:'],
           objectSrc: ["'none'"],
@@ -42,7 +44,7 @@ export function createApp(): Express {
     }),
   );
   app.use(cookieParser());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => void ((req as Request).rawBody = buf) }));
 
   app.use('/uploads', express.static(env.paths.uploadDir, { maxAge: '7d', index: false }), notFound);
   app.use('/api', api);

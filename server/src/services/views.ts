@@ -8,6 +8,7 @@ export function userView(user: UserDocument) {
     id: String(user._id),
     name: plain.name,
     email: plain.email,
+    emailVerified: plain.emailVerified,
     role: plain.role,
     language: plain.language,
     phone: plain.phone,

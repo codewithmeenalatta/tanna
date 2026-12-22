@@ -20,9 +20,26 @@ const optionalNumber = (min: number, max: number) =>
 
 /* ------------------------------- Auth -------------------------------- */
 
+// shortcut: a short list of the most used throwaway inboxes; swap in a maintained list if sign-up abuse grows.
+const DISPOSABLE_DOMAINS = new Set([
+  'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'guerrillamail.org', 'guerrillamailblock.com', 'sharklasers.com',
+  'grr.la', 'tempmail.com', 'temp-mail.org', 'temp-mail.io', 'tempmail.net', 'tempmailo.com', 'tempail.com', 'yopmail.com',
+  'yopmail.net', '10minutemail.com', '10minutemail.net', '20minutemail.com', 'throwawaymail.com', 'trashmail.com',
+  'getnada.com', 'dispostable.com', 'maildrop.cc', 'mailnesia.com', 'mintemail.com', 'fakeinbox.com', 'emailondeck.com',
+  'moakt.com', 'mohmal.com', 'burnermail.io', 'spamgourmet.com', 'mailcatch.com', 'mytemp.email', 'tempinbox.com',
+]);
+/** True for an address at a throwaway inbox, including its subdomains (x.mailinator.com). */
+export function isDisposableEmail(email: string): boolean {
+  const domain = email.split('@')[1] ?? '';
+  return [...DISPOSABLE_DOMAINS].some((d) => domain === d || domain.endsWith(`.${d}`));
+}
+
+const email = z.string().trim().toLowerCase().email('Enter a valid email address.').max(120);
+const otpCode = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from the email.');
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name.').max(60),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(120),
+  email: email.refine((v) => !isDisposableEmail(v), 'Temporary email addresses cannot be used. Use your own email.'),
   password: z
     .string()
     .min(8, 'Use at least 8 characters.')
@@ -34,6 +51,17 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
   password: z.string().min(1, 'Enter your password.').max(72),
+});
+
+export const otpSchema = z.object({ code: otpCode });
+export const forgotPasswordSchema = z.object({ email });
+export const resetPasswordSchema = z.object({ email, code: otpCode, password: registerSchema.shape.password });
+
+/** What Razorpay Checkout hands back after a payment; checked on the server with HMAC-SHA256. */
+export const paymentVerifySchema = z.object({
+  razorpay_order_id: z.string().trim().min(1).max(64),
+  razorpay_payment_id: z.string().trim().min(1).max(64),
+  razorpay_signature: z.string().trim().regex(/^[a-f\d]{64}$/i, 'Invalid payment signature.'),
 });
 
 /* ------------------------------ Catalog ------------------------------ */

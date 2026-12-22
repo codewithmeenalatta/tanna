@@ -1,6 +1,8 @@
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Outlet, ScrollRestoration } from 'react-router';
+import { Link, Outlet, ScrollRestoration, useLocation } from 'react-router';
+import { MailCheck } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import LanguageSwitch from './LanguageSwitch';
 import Navbar, { Logo, SECTIONS } from './Navbar';
 import { Spinner } from './ui';
@@ -63,6 +65,23 @@ function Footer() {
   );
 }
 
+/** Until the email is confirmed, orders and photo try-ons are closed; this says so on every page. */
+function VerifyBanner() {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const { pathname, search } = useLocation();
+  if (!user || user.emailVerified || pathname === '/verify-email') return null;
+  return (
+    <div role="status" className="border-b border-gold/40 bg-gold/15 px-4 py-2.5 text-center text-sm">
+      <MailCheck className="mr-2 inline size-4 align-[-3px] text-gold" aria-hidden />
+      {t('verify.banner', { email: user.email })}{' '}
+      <Link to={`/verify-email?next=${encodeURIComponent(pathname + search)}`} className="link font-medium text-ink">
+        {t('verify.bannerAction')}
+      </Link>
+    </div>
+  );
+}
+
 export default function Layout() {
   const { t } = useTranslation();
   return (
@@ -72,6 +91,7 @@ export default function Layout() {
       </a>
       <p className="bg-jade px-4 py-2 text-center text-[13px] text-ivory sm:text-sm">{t('announce')}</p>
       <Navbar />
+      <VerifyBanner />
       <main id="main" className="flex-1">
         <Suspense fallback={<Spinner className="min-h-[50vh]" />}>
           <Outlet />

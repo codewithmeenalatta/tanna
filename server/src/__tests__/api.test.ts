@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -18,6 +19,14 @@ import { renderGarmentPng } from '../services/garmentArt';
 import { ensureUploadDirs, savePng } from '../services/storage';
 import { TryOnFailure } from '../services/tryon/failures';
 import { HuggingFaceProvider } from '../services/tryon/providers';
+
+// Emailed codes are caught here instead of being sent.
+const mail = vi.hoisted(() => ({ codes: new Map<string, string>() }));
+vi.mock('../services/mailer', () => ({
+  sendOtpEmail: vi.fn(async (to: string, code: string) => {
+    mail.codes.set(to, code);
+  }),
+}));
 
 let mongo: MongoMemoryServer;
 let app: Express;
@@ -99,7 +108,7 @@ beforeAll(async () => {
     },
     { ...base, slug: 'test-draft', name: 'Hidden Draft', style: 'western', type: 'mini', occasions: ['party'], price: 999, mrp: 999, status: 'draft' },
   ]);
-  await User.create({ name: 'Test Admin', email: ADMIN.email, password: await bcrypt.hash(ADMIN.password, 4), role: 'admin' });
+  await User.create({ name: 'Test Admin', email: ADMIN.email, password: await bcrypt.hash(ADMIN.password, 4), role: 'admin', emailVerified: true });
 });
 
 afterAll(async () => {
@@ -122,11 +131,54 @@ describe('health and auth', () => {
     expect(res.body.data.password).toBeUndefined();
     expect(String(res.headers['set-cookie'])).toMatch(/taana_session=.+HttpOnly/i);
     expect(res.body.data.credits.remaining).toBe(10);
+    expect(res.body.data.emailVerified).toBe(false);
+    expect(mail.codes.get('aanya@example.test')).toMatch(/^\d{6}$/);
 
     expect((await request(app).post('/api/auth/register').send({ name: 'Aanya', email: 'aanya@example.test', password: 'Shopping2026' })).status).toBe(409);
     const weak = await request(app).post('/api/auth/register').send({ name: 'B', email: 'b@example.test', password: 'short' });
     expect(weak.status).toBe(400);
     expect(weak.body.errors.password).toBeDefined();
+    const throwaway = await request(app).post('/api/auth/register').send({ name: 'Bot', email: 'bot@inbox.mailinator.com', password: 'Shopping2026' });
+    expect(throwaway.status).toBe(400);
+    expect(throwaway.body.errors.email).toBeDefined();
+  });
+
+  it('keeps orders and photo try-ons closed until the emailed code is entered', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const address = { fullName: 'Aanya Sharma', phone: '9823012345', line1: '302 Lotus Residency', city: 'Pune', state: 'Maharashtra', pincode: '411004' };
+    expect((await agent.post('/api/orders').send({ address, paymentMethod: 'cod' })).status).toBe(403);
+    expect((await agent.post('/api/tryon/photo')).status).toBe(403);
+    // A second code within a minute is refused.
+    expect((await agent.post('/api/auth/verify-email/send')).status).toBe(429);
+
+    const code = mail.codes.get('aanya@example.test')!;
+    const wrong = await agent.post('/api/auth/verify-email').send({ code: code === '000000' ? '111111' : '000000' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.message).toMatch(/4 tries left/);
+    const right = await agent.post('/api/auth/verify-email').send({ code });
+    expect(right.status).toBe(200);
+    expect(right.body.data.emailVerified).toBe(true);
+    // A used code cannot be used again.
+    expect((await agent.post('/api/auth/verify-email').send({ code })).body.data.emailVerified).toBe(true);
+  });
+
+  it('stops a code after 5 wrong tries and after 10 minutes', async () => {
+    const agent = request.agent(app);
+    expect((await agent.post('/api/auth/register').send({ name: 'Kabir', email: 'kabir@example.test', password: 'Shopping2026' })).status).toBe(201);
+    const code = mail.codes.get('kabir@example.test')!;
+    const other = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i += 1) expect((await agent.post('/api/auth/verify-email').send({ code: other })).status).toBe(400);
+    const locked = await agent.post('/api/auth/verify-email').send({ code });
+    expect(locked.status).toBe(400);
+    expect(locked.body.message).toMatch(/Ask for a new code/);
+
+    // A new code (after the 1-minute wait) that has run past its 10 minutes is refused too.
+    await User.updateOne({ email: 'kabir@example.test' }, { $set: { 'otp.sentAt': new Date(Date.now() - 61_000) } });
+    expect((await agent.post('/api/auth/verify-email/send')).status).toBe(200);
+    await User.updateOne({ email: 'kabir@example.test' }, { $set: { 'otp.expiresAt': new Date(Date.now() - 1000) } });
+    const expired = await agent.post('/api/auth/verify-email').send({ code: mail.codes.get('kabir@example.test') });
+    expect(expired.status).toBe(400);
+    expect((await agent.get('/api/auth/me')).body.data.emailVerified).toBe(false);
   });
 
   it('rejects a wrong password and signs out', async () => {
@@ -144,6 +196,25 @@ describe('health and auth', () => {
     expect((await laptop.get('/api/auth/me')).body.data.name).toBe('Aanya');
     expect((await phone.get('/api/auth/me')).body.data).toBeNull();
     expect((await laptop.post('/api/account/password').send({ currentPassword: 'Shopping2027', newPassword: 'Shopping2026' })).status).toBe(200);
+  });
+
+  it('resets a forgotten password with an emailed code and signs out other devices', async () => {
+    const phone = await signIn('aanya@example.test', 'Shopping2026');
+    const unknown = await request(app).post('/api/auth/password/forgot').send({ email: 'nobody@example.test' });
+    const known = await request(app).post('/api/auth/password/forgot').send({ email: 'aanya@example.test' });
+    expect(known.status).toBe(200);
+    expect(known.body.message).toBe(unknown.body.message); // no hint about which emails have accounts
+    const code = mail.codes.get('aanya@example.test')!;
+
+    const browser = request.agent(app);
+    const bad = await browser.post('/api/auth/password/reset').send({ email: 'aanya@example.test', code: code === '000000' ? '111111' : '000000', password: 'Shopping2028' });
+    expect(bad.status).toBe(400);
+    const reset = await browser.post('/api/auth/password/reset').send({ email: 'aanya@example.test', code, password: 'Shopping2028' });
+    expect(reset.status).toBe(200);
+    expect(String(reset.headers['set-cookie'])).toMatch(/taana_session=.+HttpOnly/i);
+    expect((await browser.get('/api/auth/me')).body.data.name).toBe('Aanya');
+    expect((await phone.get('/api/auth/me')).body.data).toBeNull();
+    expect((await browser.post('/api/account/password').send({ currentPassword: 'Shopping2028', newPassword: 'Shopping2026' })).status).toBe(200);
   });
 });
 
@@ -539,5 +610,83 @@ describe('admin', () => {
     expect(res.body.data.mode).toBe('fashn');
     expect(res.body.data.effective).toBe('smartfit');
     expect(res.body.data.providers.find((p: { key: string }) => p.key === 'fashn').configured).toBe(false);
+  });
+});
+
+describe('online payments (Razorpay test mode)', () => {
+  const keys = env.payments as { keyId: string; keySecret: string; webhookSecret: string };
+  const sign = (payload: string, secret: string) => createHmac('sha256', secret).update(payload).digest('hex');
+  const webhook = (event: string, signature: string) =>
+    request(app).post('/api/payments/webhook').set('Content-Type', 'application/json').set('X-Razorpay-Signature', signature).send(event);
+  const captured = (orderId: string, paymentId: string) =>
+    JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: paymentId, order_id: orderId } } } });
+  let created = 0;
+  const razorpay = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    created += 1;
+    const { amount } = JSON.parse(String(init?.body)) as { amount: number };
+    return new Response(JSON.stringify({ id: `order_Test${created}`, amount, currency: 'INR' }), { status: 200 });
+  });
+  let fetchSpy: { mockRestore(): void };
+
+  beforeAll(() => {
+    Object.assign(keys, { keyId: 'rzp_test_TaanaKey', keySecret: 'test-key-secret-2026', webhookSecret: 'test-webhook-secret-2026' });
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(razorpay as typeof fetch);
+  });
+  afterAll(() => {
+    Object.assign(keys, { keyId: '', keySecret: '', webhookSecret: '' });
+    fetchSpy.mockRestore();
+  });
+
+  it('confirms an online order only when the payment signature is valid', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const me = await agent.get('/api/auth/me');
+    const placed = await agent.post('/api/orders').send({ addressId: me.body.data.addresses[0]._id, paymentMethod: 'upi', total: 1, amount: 100 });
+    expect(placed.status).toBe(201);
+    expect(placed.body.data).toMatchObject({ status: 'placed', payment: { method: 'upi', status: 'pending' } });
+    const { checkout, number } = placed.body.data;
+    const amount = (1890 + shippingFor(1890)) * 100;
+    expect(checkout).toMatchObject({ keyId: 'rzp_test_TaanaKey', currency: 'INR', amount });
+    expect(JSON.parse(String(razorpay.mock.calls.at(-1)?.[1]?.body)).amount).toBe(amount);
+    // Not even an admin can confirm it before the money arrives.
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    expect((await admin.patch(`/api/admin/orders/${placed.body.data._id}/status`).send({ status: 'confirmed' })).status).toBe(400);
+
+    const paymentId = 'pay_TestOrder1';
+    const proof = { razorpay_order_id: checkout.razorpayOrderId, razorpay_payment_id: paymentId };
+    // Signed with a guessed secret, or a real signature for another payment: both refused.
+    for (const razorpay_signature of [sign(`${checkout.razorpayOrderId}|${paymentId}`, 'guessed-secret'), sign(`${checkout.razorpayOrderId}|pay_Other`, keys.keySecret)]) {
+      expect((await agent.post('/api/payments/verify').send({ ...proof, razorpay_signature })).status).toBe(400);
+    }
+    expect((await agent.get(`/api/orders/${number}`)).body.data).toMatchObject({ status: 'placed', payment: { status: 'pending' } });
+    expect((await agent.post(`/api/orders/${number}/pay`)).body.data.razorpayOrderId).toBe(checkout.razorpayOrderId);
+
+    const verified = await agent.post('/api/payments/verify').send({ ...proof, razorpay_signature: sign(`${checkout.razorpayOrderId}|${paymentId}`, keys.keySecret) });
+    expect(verified.status).toBe(200);
+    expect(verified.body.data.order).toMatchObject({ status: 'confirmed', payment: { status: 'paid', reference: paymentId } });
+    // The webhook for the same payment arrives too; the order is confirmed once.
+    const event = captured(checkout.razorpayOrderId, paymentId);
+    expect((await webhook(event, sign(event, keys.webhookSecret))).status).toBe(200);
+    const order = await Order.findOne({ number }).lean();
+    expect(order?.timeline.filter((e) => e.status === 'confirmed')).toHaveLength(1);
+    expect((await agent.post(`/api/orders/${number}/pay`)).status).toBe(400);
+  });
+
+  it('starts a paid plan only after Razorpay confirms the payment', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const before = (await agent.get('/api/auth/me')).body.data.credits;
+    const res = await agent.post('/api/subscription/change').send({ plan: 'studio' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.checkout.amount).toBe(299_900);
+    // Asking is not paying: no Brand Studio and no 2,000 credits yet.
+    expect(res.body.data.credits).toMatchObject({ plan: before.plan, allowance: before.allowance });
+
+    const event = captured(res.body.data.checkout.razorpayOrderId, 'pay_TestPlan1');
+    expect((await webhook(event, sign(event, 'wrong-secret'))).status).toBe(400);
+    expect((await agent.get('/api/auth/me')).body.data.credits.plan).toBe(before.plan);
+
+    expect((await webhook(event, sign(event, keys.webhookSecret))).status).toBe(200);
+    expect((await agent.get('/api/auth/me')).body.data.credits).toMatchObject({ plan: 'studio', status: 'active', allowance: 2000, used: 0 });
   });
 });

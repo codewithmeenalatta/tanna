@@ -33,7 +33,7 @@ export default function Register() {
     try {
       await register(form);
       toast.success(t('toast.accountReady'));
-      navigate(next, { replace: true });
+      navigate(`/verify-email?next=${encodeURIComponent(next)}`, { replace: true });
     } catch (err) {
       const fe = fieldErrors(err);
       setErrors(fe);

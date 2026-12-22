@@ -341,6 +341,42 @@
     "asideTitle": "Your trial room, at home.",
     "asideBody": "Save looks from the studio, compare two outfits side by side, and keep your measurements in one place."
   },
+  "verify": {
+    "title": "Confirm your email",
+    "body": "We sent a 6-digit code to {{email}}. Enter it to open orders and photo try-ons.",
+    "code": "6-digit code",
+    "codeHint": "It works for 10 minutes. Check your spam folder if it is not in your inbox.",
+    "submit": "Confirm email",
+    "checking": "Checking…",
+    "noCode": "No code, or it expired?",
+    "resend": "Send a new code",
+    "sending": "Sending…",
+    "sent": "A new code is on its way to {{email}}.",
+    "done": "Email confirmed. Orders and photo try-ons are open.",
+    "banner": "Confirm {{email}} to place orders and use photo try-on credits.",
+    "bannerAction": "Enter the code"
+  },
+  "reset": {
+    "title": "Reset your password",
+    "body": "Enter the email you signed up with. We'll send a 6-digit code to set a new password.",
+    "codeBody": "If {{email}} has an account, a 6-digit code is on its way. Enter it with your new password.",
+    "sendCode": "Send code",
+    "sent": "Check your inbox for the code.",
+    "newPassword": "New password",
+    "submit": "Set new password",
+    "done": "Password changed. You're signed in, and other devices are signed out.",
+    "back": "Back to sign in",
+    "forgotLink": "Forgot password?"
+  },
+  "pay": {
+    "orderDescription": "Order {{number}}",
+    "planDescription": "{{name}} plan, 1 month",
+    "orderPaid": "Payment received. Your order is confirmed.",
+    "pendingTitle": "Waiting for your payment",
+    "pendingBody": "Pay {{amount}} to confirm this order. Unpaid orders are cancelled after 30 minutes.",
+    "payNow": "Pay {{amount}}",
+    "paying": "Opening payment…"
+  },
   "account": {
     "title": "My account",
     "overview": "Overview",

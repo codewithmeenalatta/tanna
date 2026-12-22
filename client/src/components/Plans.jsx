@@ -6,10 +6,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage, post } from '../lib/api';
 import { formatDate, formatINR, formatNumber } from '../lib/format';
+import { payOnline } from '../lib/razorpay';
 import { useApi } from '../lib/useApi';
 import { Modal, Spinner } from './ui';
 
-/** The three plans side by side, with an upgrade/downgrade flow (payments are simulated). */
+/** The three plans side by side, with an upgrade/downgrade flow (Razorpay, or simulated without keys). */
 export default function PlanCards({ compact = false }) {
   const { t, i18n } = useTranslation();
   const { user, setUser } = useAuth();
@@ -27,7 +28,14 @@ export default function PlanCards({ compact = false }) {
     setBusy(true);
     try {
       const res = await post('/subscription/change', { plan: choice.key, paymentMethod: method });
-      setUser(res.data);
+      if (res.data.checkout) {
+        // The plan starts only after the server verifies the Razorpay payment.
+        const paid = await payOnline(res.data.checkout, { description: t('pay.planDescription', { name: t(`plans.names.${choice.key}`) }), user, method });
+        if (!paid) return;
+        setUser(paid.data.user);
+      } else {
+        setUser(res.data);
+      }
       toast.success(
         choice.key === 'free'
           ? t('toast.planCancelled', { name: t(`plans.names.${current}`), date: formatDate(res.data.credits.renewsAt, i18n.language) })

@@ -26,6 +26,13 @@ const KEYS = [
   'HF_SPACE',
   'HF_BACKUP_SPACES',
   'UPLOAD_DIR',
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET',
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_USER',
+  'SMTP_PASS',
   // Legacy keys from the previous app: still understood so an old .env keeps working.
   'TRYON_PROVIDER',
   'TRYON_API_KEY',
@@ -60,6 +67,13 @@ const schema = z.object({
   HF_SPACE: optional,
   HF_BACKUP_SPACES: optional,
   UPLOAD_DIR: optional,
+  RAZORPAY_KEY_ID: optional,
+  RAZORPAY_KEY_SECRET: optional,
+  RAZORPAY_WEBHOOK_SECRET: optional,
+  SMTP_HOST: optional,
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: optional,
+  SMTP_PASS: optional,
   TRYON_PROVIDER: optional,
   TRYON_API_KEY: optional,
 });
@@ -142,6 +156,19 @@ export const env = {
     hfBudgetMs: 95_000,
     timeoutMs: 120_000,
     pollIntervalMs: 2_000,
+  },
+  /** Razorpay (test or live keys). Without them, development and tests take simulated payments. */
+  payments: {
+    keyId: e.RAZORPAY_KEY_ID ?? '',
+    keySecret: e.RAZORPAY_KEY_SECRET ?? '',
+    webhookSecret: e.RAZORPAY_WEBHOOK_SECRET ?? '',
+  },
+  /** Outgoing email for sign-up and password codes. Without a host, development prints codes to the console. */
+  smtp: {
+    host: e.SMTP_HOST ?? '',
+    port: e.SMTP_PORT,
+    user: e.SMTP_USER ?? '',
+    pass: e.SMTP_PASS ?? '',
   },
   paths: {
     uploadDir: e.UPLOAD_DIR ? path.resolve(e.UPLOAD_DIR) : path.resolve(__dirname, '../../uploads'),

@@ -28,10 +28,24 @@ export interface IMeasurements {
   suggestedSize: Size | null;
 }
 
+export type OtpPurpose = 'verify' | 'reset';
+
+/** The one emailed code a user may hold (sign-up check or password reset). Only its hash is stored. */
+export interface IOtp {
+  purpose: OtpPurpose;
+  hash: string;
+  expiresAt: Date;
+  attempts: number;
+  sentAt: Date;
+}
+
 export interface IUser {
   name: string;
   email: string;
   password: string;
+  /** Orders and photo try-on credits need a confirmed email. */
+  emailVerified: boolean;
+  otp?: IOtp;
   role: Role;
   isActive: boolean;
   /** Part of every session token; raising it signs out all sessions (done on a password change). */
@@ -89,6 +103,20 @@ const userSchema = new Schema<IUser>(
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 60 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 120 },
     password: { type: String, required: true, select: false },
+    emailVerified: { type: Boolean, default: false },
+    otp: {
+      type: new Schema<IOtp>(
+        {
+          purpose: { type: String, enum: ['verify', 'reset'], required: true },
+          hash: { type: String, required: true },
+          expiresAt: { type: Date, required: true },
+          attempts: { type: Number, default: 0 },
+          sentAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      select: false,
+    },
     role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },

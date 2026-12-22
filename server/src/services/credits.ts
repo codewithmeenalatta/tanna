@@ -1,5 +1,5 @@
 import type { Types } from 'mongoose';
-import { PLANS } from '../config/plans';
+import { PLANS, type PlanKey } from '../config/plans';
 import { CreditTxn } from '../models/misc';
 import { User, type UserDocument } from '../models/User';
 
@@ -91,4 +91,20 @@ export async function logCredit(entry: {
   by?: Types.ObjectId | null;
 }): Promise<void> {
   await CreditTxn.create({ look: null, by: null, ...entry });
+}
+
+/** Starts a paid plan with a fresh monthly period and its credits. Only after a verified (or simulated) payment. */
+export async function startPlan(user: UserDocument, key: PlanKey, paidWith: string): Promise<void> {
+  const plan = PLANS[key];
+  const now = new Date();
+  user.subscription.plan = key;
+  user.subscription.status = 'active';
+  user.subscription.startedAt = now;
+  user.subscription.renewsAt = addMonth(now);
+  user.credits.allowance = plan.tryOnCredits;
+  user.credits.used = 0;
+  user.credits.periodStart = now;
+  user.credits.periodEnd = addMonth(now);
+  await user.save();
+  await logCredit({ user: user._id, kind: 'grant', amount: plan.tryOnCredits, reason: `${plan.name} plan started (${paidWith})` });
 }

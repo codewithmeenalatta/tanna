@@ -4,7 +4,9 @@ Taana is a fashion storefront where shoppers try clothes on before buying, eithe
 the webcam or on an uploaded photo. It comes with a shopper account area and an admin panel.
 
 - **Storefront:** home, shop with filters, product pages with a size finder, wishlist, bag,
-  checkout (cash on delivery, or UPI/card in test mode) and order tracking. English and Hindi.
+  checkout (cash on delivery, or UPI/card through Razorpay) and order tracking. English and Hindi.
+- **Accounts:** sign-up with a 6-digit email code (throwaway inboxes refused), password reset by
+  email code. Orders and photo try-on credits open once the email is confirmed.
 - **Try-on studio** (`/studio`):
   - Live camera: body tracking in the browser with MediaPipe, an outfit rail, fit sliders and
     snapshots. **Capture & realistic AI try-on** sends the current camera frame to the photo
@@ -181,6 +183,30 @@ Sleeves and length tend to follow what the shopper is already wearing.
 Every photo render costs the shopper one credit. AI providers also bill you per render, so check
 their pricing before you enable one.
 
+## Email codes and online payments
+
+**Email codes.** Sign-up and password reset send a 6-digit code that works for 10 minutes, allows
+5 tries, and can be re-sent once a minute. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS`
+in `server/.env` to send real emails. Without them, development prints each code in the API
+console. Accounts that existed before email codes were added count as confirmed.
+
+**Razorpay.** Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (use the `rzp_test_` keys from the
+Razorpay dashboard while testing). Then:
+
+1. The server prices the order or plan from the database and opens a Razorpay order for that
+   amount. Nothing the browser sends about prices is used.
+2. The shopper pays in Razorpay Checkout.
+3. The server checks the payment signature (HMAC-SHA256 with your key secret). Only then is the
+   order confirmed or the paid plan and its credits started.
+
+Add the webhook `https://<your-api>/api/payments/webhook` (events `payment.captured` and
+`order.paid`) and put its secret in `RAZORPAY_WEBHOOK_SECRET`. It confirms payments even when the
+shopper closes the tab. Online orders left unpaid for 30 minutes are cancelled and their stock
+goes back on sale.
+
+Without Razorpay keys, development and the tests simulate UPI/card payments and paid plans.
+Production refuses them (cash on delivery still works), so no plan can be started for free.
+
 ## Catalogue import
 
 In **Admin > Catalogue import**:
@@ -235,7 +261,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 39 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 44 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview of it |

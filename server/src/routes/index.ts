@@ -7,10 +7,11 @@ import * as auth from '../controllers/auth.controller';
 import * as cart from '../controllers/cart.controller';
 import * as dress from '../controllers/dress.controller';
 import * as order from '../controllers/order.controller';
+import * as payment from '../controllers/payment.controller';
 import * as subscription from '../controllers/subscription.controller';
 import * as tryon from '../controllers/tryon.controller';
-import { optionalAuth, requireAuth, requireRole } from '../middlewares/auth';
-import { authLimiter, trackLimiter, tryOnLimiter } from '../middlewares/rateLimit';
+import { optionalAuth, requireAuth, requireRole, requireVerifiedEmail } from '../middlewares/auth';
+import { authLimiter, otpLimiter, trackLimiter, tryOnLimiter } from '../middlewares/rateLimit';
 import { upload } from '../middlewares/upload';
 import { validateBody, validateQuery } from '../middlewares/validate';
 import * as s from '../validators/schemas';
@@ -26,6 +27,10 @@ api.post('/auth/register', authLimiter, validateBody(s.registerSchema), auth.reg
 api.post('/auth/login', authLimiter, validateBody(s.loginSchema), auth.login);
 api.post('/auth/logout', auth.logout);
 api.get('/auth/me', optionalAuth, auth.me);
+api.post('/auth/verify-email/send', requireAuth, otpLimiter, auth.sendVerifyCode);
+api.post('/auth/verify-email', requireAuth, otpLimiter, validateBody(s.otpSchema), auth.verifyEmail);
+api.post('/auth/password/forgot', otpLimiter, validateBody(s.forgotPasswordSchema), auth.forgotPassword);
+api.post('/auth/password/reset', otpLimiter, validateBody(s.resetPasswordSchema), auth.resetPassword);
 
 /* Catalog */
 api.get('/dresses', validateQuery(s.dressListQuery), dress.listDresses);
@@ -36,7 +41,7 @@ api.get('/plans', subscription.listPlans);
 
 /* Try-on */
 api.get('/tryon/engine', tryon.engineInfo);
-api.post('/tryon/photo', requireAuth, tryOnLimiter, upload.single('photo'), tryon.photoTryOn);
+api.post('/tryon/photo', requireAuth, requireVerifiedEmail, tryOnLimiter, upload.single('photo'), tryon.photoTryOn);
 api.post('/tryon/snapshot', requireAuth, tryOnLimiter, upload.single('image'), tryon.liveSnapshot);
 api.post('/tryon/track', trackLimiter, optionalAuth, validateBody(s.trackSchema), tryon.trackLiveTryOn);
 api.get('/tryon/looks', requireAuth, validateQuery(s.lookListQuery), tryon.listLooks);
@@ -53,10 +58,15 @@ api.post('/cart/merge', requireAuth, validateBody(s.cartMergeSchema), cart.merge
 api.delete('/cart', requireAuth, cart.clearCart);
 
 /* Orders */
-api.post('/orders', requireAuth, validateBody(s.orderCreateSchema), order.createOrder);
+api.post('/orders', requireAuth, requireVerifiedEmail, validateBody(s.orderCreateSchema), order.createOrder);
 api.get('/orders', requireAuth, order.listMyOrders);
 api.get('/orders/:number', requireAuth, order.getMyOrder);
 api.post('/orders/:number/cancel', requireAuth, order.cancelMyOrder);
+api.post('/orders/:number/pay', requireAuth, requireVerifiedEmail, order.payMyOrder);
+
+/* Payments (Razorpay) */
+api.post('/payments/verify', requireAuth, validateBody(s.paymentVerifySchema), payment.verifyPayment);
+api.post('/payments/webhook', payment.razorpayWebhook);
 
 /* Account */
 api.get('/account/overview', requireAuth, account.overview);

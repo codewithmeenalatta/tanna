@@ -2,7 +2,8 @@ import type { Request, Response } from 'express';
 import type { z } from 'zod';
 import { PLANS, PLAN_KEYS } from '../config/plans';
 import { currentUser } from '../middlewares/auth';
-import { logCredit, refreshCreditPeriod, creditSummary } from '../services/credits';
+import { creditSummary, refreshCreditPeriod, startPlan } from '../services/credits';
+import { onlinePaymentsSimulated, openPayment } from '../services/payments';
 import { userView } from '../services/views';
 import { ApiError } from '../utils/ApiError';
 import { ok } from '../utils/respond';
@@ -17,15 +18,10 @@ export async function mySubscription(req: Request, res: Response) {
   return ok(res, creditSummary(user));
 }
 
-function addMonth(from: Date): Date {
-  const d = new Date(from);
-  d.setMonth(d.getMonth() + 1);
-  return d;
-}
-
 /**
- * Switches plan. Paid plans start a fresh monthly period at once (payment is simulated in this
- * build). Choosing Free cancels the paid plan, which keeps working until the period ends.
+ * Switches plan. A paid plan starts only after Razorpay confirms the payment (settlePayment); without
+ * Razorpay keys, development and tests simulate it. Choosing Free cancels the paid plan, which keeps
+ * working until the period ends.
  */
 export async function changePlan(req: Request, res: Response) {
   const user = await refreshCreditPeriod(currentUser(req));
@@ -44,16 +40,11 @@ export async function changePlan(req: Request, res: Response) {
   }
 
   const plan = PLANS[body.plan];
-  const now = new Date();
-  user.subscription.plan = body.plan;
-  user.subscription.status = 'active';
-  user.subscription.startedAt = now;
-  user.subscription.renewsAt = addMonth(now);
-  user.credits.allowance = plan.tryOnCredits;
-  user.credits.used = 0;
-  user.credits.periodStart = now;
-  user.credits.periodEnd = addMonth(now);
-  await user.save();
-  await logCredit({ user: user._id, kind: 'grant', amount: plan.tryOnCredits, reason: `${plan.name} plan started (test payment)` });
-  return ok(res, userView(user), 200, `You're on ${plan.name}. ${plan.tryOnCredits} photo try-ons are ready.`);
+  if (onlinePaymentsSimulated()) {
+    await startPlan(user, body.plan, 'test payment');
+    return ok(res, userView(user), 200, `You're on ${plan.name}. ${plan.tryOnCredits} photo try-ons are ready.`);
+  }
+  // The amount comes from the plan table, never from the browser.
+  const checkout = await openPayment({ user: user._id, purpose: 'plan', order: null, plan: body.plan, amount: plan.priceMonthly * 100 });
+  return ok(res, { ...userView(user), checkout }, 200, `Complete the payment to start ${plan.name}.`);
 }

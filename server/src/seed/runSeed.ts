@@ -158,7 +158,7 @@ async function upsertAccount(spec: { name: string; email: string; password: stri
     }
     return existing;
   }
-  return User.create({ name: spec.name, email: spec.email, password: await bcrypt.hash(spec.password, 12), role });
+  return User.create({ name: spec.name, email: spec.email, password: await bcrypt.hash(spec.password, 12), role, emailVerified: true });
 }
 
 function monthAfter(d: Date): Date {
@@ -204,6 +204,7 @@ async function seedActivity(log: (l: string) => void, demoUserId: Types.ObjectId
         password: unusable,
         role: 'user',
         isActive: true,
+        emailVerified: true,
         createdAt: created,
         lastLoginAt: new Date(now - Math.floor(r() * 6) * 86_400_000),
         subscription: { plan, status: 'active', startedAt: created, renewsAt: monthAfter(new Date()) },

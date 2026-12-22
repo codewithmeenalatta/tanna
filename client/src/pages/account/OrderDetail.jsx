@@ -4,9 +4,11 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
 import { AddressText } from '../../components/AddressForm';
 import { ErrorState, Spinner } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { assetUrl, errorMessage, post } from '../../lib/api';
 import { formatDate, formatDateTime, formatINR } from '../../lib/format';
+import { payOnline } from '../../lib/razorpay';
 import { useApi, useTitle } from '../../lib/useApi';
 import { StatusBadge } from './Orders';
 
@@ -59,6 +61,7 @@ export default function OrderDetail() {
   const [params] = useSearchParams();
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const { user } = useAuth();
   const { data: order, error, loading, reload, setData } = useApi(`/orders/${number}`);
   const [busy, setBusy] = useState(false);
   useTitle(t('orders.number', { number }));
@@ -80,6 +83,23 @@ export default function OrderDetail() {
     }
   };
 
+  const awaitingPayment = order.status === 'placed' && order.payment.method !== 'cod' && order.payment.status === 'pending';
+  const pay = async () => {
+    setBusy(true);
+    try {
+      const { data: checkout } = await post(`/orders/${number}/pay`);
+      const paid = await payOnline(checkout, { description: t('pay.orderDescription', { number }), user, method: order.payment.method });
+      if (paid) {
+        setData(paid.data.order);
+        toast.success(t('pay.orderPaid'));
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
       <Link to="/account/orders" className="inline-flex min-h-10 items-center gap-2 text-sm text-taupe hover:text-ink">
@@ -94,6 +114,18 @@ export default function OrderDetail() {
             <p className="font-display text-2xl">{t('orders.placed')}</p>
             <p className="text-taupe">{t('orders.placedBody')}</p>
           </div>
+        </div>
+      ) : null}
+
+      {awaitingPayment ? (
+        <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/40 bg-gold/15 p-5">
+          <div>
+            <p className="font-medium">{t('pay.pendingTitle')}</p>
+            <p className="text-sm text-taupe">{t('pay.pendingBody', { amount: formatINR(order.total) })}</p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={pay} disabled={busy}>
+            {busy ? t('pay.paying') : t('pay.payNow', { amount: formatINR(order.total) })}
+          </button>
         </div>
       ) : null}
 

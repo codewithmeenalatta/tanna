@@ -72,6 +72,13 @@ export function requireRole(...roles: Role[]): RequestHandler {
   };
 }
 
+/** Use after requireAuth: orders and photo try-on credits need a confirmed email. */
+export const requireVerifiedEmail: RequestHandler = (req, _res, next) => {
+  if (!req.user) throw ApiError.unauthorized();
+  if (!req.user.emailVerified) throw ApiError.forbidden('Verify your email first. Enter the 6-digit code we emailed you.');
+  next();
+};
+
 /** Narrowing helper for controllers that run behind requireAuth. */
 export function currentUser(req: Request): UserDocument {
   if (!req.user) throw ApiError.unauthorized();

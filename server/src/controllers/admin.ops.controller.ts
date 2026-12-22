@@ -81,6 +81,9 @@ export async function adminUpdateOrderStatus(req: Request, res: Response) {
   const body = req.body as z.infer<typeof orderStatusSchema>;
   const order = await Order.findById(id);
   if (!order) throw ApiError.notFound('Order not found.');
+  if (order.payment.method !== 'cod' && order.payment.status === 'pending' && body.status !== 'cancelled') {
+    throw ApiError.badRequest('This order is still waiting for its online payment, so it can only be cancelled.');
+  }
   if (!NEXT_STATUS[order.status].includes(body.status)) {
     throw ApiError.badRequest(`An order that is "${order.status.replace(/_/g, ' ')}" cannot move to "${body.status.replace(/_/g, ' ')}".`);
   }

@@ -1,7 +1,9 @@
 import { createApp } from './app';
 import { connectDatabase, disconnectDatabase } from './config/db';
 import { env } from './config/env';
+import { expireUnpaidOrders } from './controllers/order.controller';
 import { Dress } from './models/Dress';
+import { User } from './models/User';
 import { runSeed } from './seed/runSeed';
 import { ensureUploadDirs } from './services/storage';
 import { effectiveEngine, getEngineSettings } from './services/tryon/engine';
@@ -11,6 +13,8 @@ import { recoverStaleLooks } from './services/tryon/jobs';
 async function main(): Promise<void> {
   await connectDatabase();
   await ensureUploadDirs();
+  // Accounts made before email verification existed are trusted as they are.
+  await User.updateMany({ emailVerified: { $exists: false } }, { $set: { emailVerified: true } });
 
   const app = createApp();
   const server = app.listen(env.port, () => {
@@ -30,6 +34,12 @@ async function main(): Promise<void> {
   console.log(`[tryon] Engine mode "${settings.mode}" -> photo try-ons use ${engine}${engine === 'huggingface' ? ` (Spaces: ${spaceChain().join(' > ')})` : ''}`);
   const recovered = await recoverStaleLooks();
   if (recovered > 0) console.log(`[tryon] Closed ${recovered} unfinished render(s) from a previous run and returned the credits.`);
+
+  setInterval(() => {
+    expireUnpaidOrders()
+      .then((n) => n > 0 && console.log(`[orders] Cancelled ${n} online order(s) left unpaid for 30 minutes.`))
+      .catch((err: unknown) => console.error('[orders] Unpaid order check failed:', err instanceof Error ? err.message : err));
+  }, 5 * 60_000).unref();
 
   if ((await Dress.estimatedDocumentCount()) === 0) {
     console.log('[seed] The catalog is empty, so the demo collection is being added in the background.');

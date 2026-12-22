@@ -66,6 +66,11 @@ export default function Login() {
           error={errors.password?.[0]}
           autoComplete="current-password"
         />
+        <p className="-mt-2 text-right text-sm">
+          <Link to="/forgot-password" className="link inline-flex min-h-11 items-center text-taupe hover:text-ink">
+            {t('reset.forgotLink')}
+          </Link>
+        </p>
         <button type="submit" className="btn btn-primary w-full" disabled={busy}>
           {busy ? t('auth.signingIn') : t('auth.signIn')}
         </button>

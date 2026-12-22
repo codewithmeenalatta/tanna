@@ -1,5 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model, type Types } from 'mongoose';
 import { ENGINE_MODES, SIZES, type EngineMode, type Size } from '../config/catalog';
+import { PLAN_KEYS, type PlanKey } from '../config/plans';
 
 /* ------------------------------------------------------------------ */
 /* Cart: one per signed-in user (guests keep theirs in localStorage)   */
@@ -63,6 +64,41 @@ const creditTxnSchema = new Schema<ICreditTxn>(
 creditTxnSchema.index({ user: 1, createdAt: -1 });
 
 export const CreditTxn: Model<ICreditTxn> = model<ICreditTxn>('CreditTxn', creditTxnSchema);
+
+/* ------------------------------------------------------------------ */
+/* Online payments: one per Razorpay order (a shop order or a plan)    */
+/* ------------------------------------------------------------------ */
+
+export interface IPayment {
+  user: Types.ObjectId;
+  purpose: 'order' | 'plan';
+  order: Types.ObjectId | null;
+  plan: PlanKey | null;
+  /** In paise, worked out on the server from the database, never from the browser. */
+  amount: number;
+  currency: 'INR';
+  gatewayOrderId: string;
+  gatewayPaymentId: string;
+  status: 'created' | 'paid';
+  createdAt: Date;
+}
+
+const paymentSchema = new Schema<IPayment>(
+  {
+    user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    purpose: { type: String, enum: ['order', 'plan'], required: true },
+    order: { type: Schema.Types.ObjectId, ref: 'Order', default: null, index: true },
+    plan: { type: String, enum: [...PLAN_KEYS, null] as unknown as string[], default: null },
+    amount: { type: Number, required: true, min: 100 },
+    currency: { type: String, enum: ['INR'], default: 'INR' },
+    gatewayOrderId: { type: String, required: true, unique: true },
+    gatewayPaymentId: { type: String, default: '' },
+    status: { type: String, enum: ['created', 'paid'], default: 'created' },
+  },
+  { timestamps: true },
+);
+
+export const Payment: Model<IPayment> = model<IPayment>('Payment', paymentSchema);
 
 /* ------------------------------------------------------------------ */
 /* Engine settings: a single document the admin edits                  */
