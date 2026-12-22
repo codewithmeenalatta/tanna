@@ -84,7 +84,8 @@ export async function settlePayment(gatewayOrderId: string, gatewayPaymentId: st
     },
     { new: true },
   );
-  if (confirmed) void sendOrderEmail(confirmed);
+  // For the shopper the order is placed now that it is paid, so this is their order confirmation.
+  if (confirmed) void sendOrderEmail(confirmed, 'placed');
   else {
     console.warn(`[payments] ${gatewayPaymentId} was paid for an order that no longer waits for payment (${String(payment.order)}). Refund it from the Razorpay dashboard.`);
   }

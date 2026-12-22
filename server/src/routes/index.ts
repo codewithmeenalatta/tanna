@@ -59,6 +59,7 @@ api.post('/cart/merge', requireAuth, validateBody(s.cartMergeSchema), cart.merge
 api.delete('/cart', requireAuth, cart.clearCart);
 
 /* Orders */
+api.post('/orders/cod-code', requireAuth, requireVerifiedEmail, otpLimiter, order.sendCodCode);
 api.post('/orders', requireAuth, requireVerifiedEmail, validateBody(s.orderCreateSchema), order.createOrder);
 api.get('/orders', requireAuth, order.listMyOrders);
 api.get('/orders/:number', requireAuth, order.getMyOrder);

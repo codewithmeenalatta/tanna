@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { Banknote, CreditCard, Smartphone } from 'lucide-react';
 import AddressForm, { AddressText } from '../components/AddressForm';
-import { EmptyState, PageHeader, RowsSkeleton } from '../components/ui';
+import { EmptyState, Field, Modal, PageHeader, RowsSkeleton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
@@ -12,6 +12,7 @@ import { formatINR } from '../lib/format';
 import { payOnline } from '../lib/razorpay';
 import { useTitle } from '../lib/useApi';
 import { OrderSummary } from './Cart';
+import { CodeInput } from './VerifyEmail';
 
 const METHODS = [
   { id: 'cod', icon: Banknote },
@@ -36,6 +37,11 @@ export default function Checkout() {
   // randomUUID exists only on HTTPS and localhost; without it the server's bag lock still stops doubles.
   const [idempotencyKey] = useState(() => globalThis.crypto?.randomUUID?.());
   const [errors, setErrors] = useState({});
+  // Cash on delivery waits for the code emailed to the shopper: { address } while that dialog is open.
+  const [cod, setCod] = useState(null);
+  const [code, setCode] = useState('');
+  const [codError, setCodError] = useState('');
+  const [sending, setSending] = useState(false);
 
   // The cart may have changed in another tab; make sure totals are current.
   useEffect(() => {
@@ -67,16 +73,41 @@ export default function Checkout() {
     );
   }
 
+  const sendCodCode = async () => {
+    setSending(true);
+    setCodError('');
+    try {
+      await post('/orders/cod-code');
+      toast.success(t('verify.sent', { email: user?.email }));
+    } catch (err) {
+      setCodError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
   const placeOrder = async (typed) => {
     const address = typed ?? newAddress;
     if (addressId === 'new' && !address) {
       toast.error(t('checkout.chooseAddress'));
       return;
     }
+    if (method === 'cod') {
+      setCod({ address });
+      setCode('');
+      sendCodCode();
+      return;
+    }
+    submitOrder(address);
+  };
+
+  const submitOrder = async (address, codCode) => {
     setBusy(true);
     setErrors({});
+    setCodError('');
     try {
-      const body = addressId === 'new' ? { address, paymentMethod: method, idempotencyKey } : { addressId, paymentMethod: method, idempotencyKey };
+      const where = addressId === 'new' ? { address } : { addressId };
+      const body = { ...where, paymentMethod: method, idempotencyKey, ...(codCode ? { codCode } : {}) };
       const { data: order } = await post('/orders', body);
       if (order.checkout) {
         // The order is placed and its stock held; it is confirmed only once the server verifies the payment.
@@ -90,6 +121,12 @@ export default function Checkout() {
       navigate(`/account/orders/${order.number}?placed=1`, { replace: true });
     } catch (err) {
       const fe = fieldErrors(err);
+      // A wrong or expired code keeps the dialog open; anything else closes it and shows on the page.
+      if (codCode && (fe.code || fe.codCode)) {
+        setCodError(errorMessage(err));
+        return;
+      }
+      setCod(null);
       // Address field errors come back as address.fullName etc.
       setErrors(Object.fromEntries(Object.entries(fe).map(([k, v]) => [k.replace(/^address\./, ''), v])));
       toast.error(errorMessage(err));
@@ -197,6 +234,36 @@ export default function Checkout() {
           </OrderSummary>
         </div>
       </div>
+
+      <Modal open={Boolean(cod)} onClose={() => setCod(null)} title={t('checkout.codTitle')}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitOrder(cod.address, code);
+          }}
+          className="space-y-5"
+          noValidate
+        >
+          <p className="text-[15px] text-taupe">{t('checkout.codBody', { email: user?.email })}</p>
+          {codError ? (
+            <p role="alert" className="rounded-lg bg-sindoor-tint px-4 py-3 text-sm text-sindoor">
+              {codError}
+            </p>
+          ) : null}
+          <Field id="cod-code" label={t('verify.code')} hint={t('checkout.codCodeHint')}>
+            <CodeInput id="cod-code" value={code} onChange={setCode} />
+          </Field>
+          <button type="submit" className="btn btn-primary w-full" disabled={busy || code.length !== 6}>
+            {busy ? t('checkout.placing') : t('checkout.codConfirm', { total: formatINR(cart.total) })}
+          </button>
+        </form>
+        <p className="mt-4 text-[15px] text-taupe">
+          {t('verify.noCode')}{' '}
+          <button type="button" className="link min-h-11 text-ink" onClick={sendCodCode} disabled={sending}>
+            {sending ? t('verify.sending') : t('verify.resend')}
+          </button>
+        </p>
+      </Modal>
     </div>
   );
 }

@@ -6,8 +6,10 @@ import { currentUser } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { Cart } from '../models/misc';
 import { Order, type IOrderItem, type OrderDocument } from '../models/Order';
+import { User } from '../models/User';
 import { invoicePdf } from '../services/invoice';
 import { sendOrderEmail } from '../services/mailer';
+import { sendOtp, useOtp } from '../services/otp';
 import { onlinePaymentsSimulated, openPayment, pendingCheckout, type CheckoutInfo } from '../services/payments';
 import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
@@ -51,6 +53,14 @@ export async function moveOrder(order: OrderDocument, from: OrderStatus[], to: O
   return moved;
 }
 
+/** Emails the code that confirms a cash on delivery order (5 minutes, 5 tries, resend after a minute). */
+export async function sendCodCode(req: Request, res: Response) {
+  const user = currentUser(req);
+  if (!(await Cart.exists({ user: user._id, 'items.0': { $exists: true } }))) throw ApiError.badRequest('Your bag is empty.');
+  await sendOtp(user, 'cod');
+  return ok(res, null, 200, `We sent a 6-digit code to ${user.email}. It works for 5 minutes.`);
+}
+
 export async function createOrder(req: Request, res: Response) {
   const user = currentUser(req);
   const body = req.body as z.infer<typeof orderCreateSchema>;
@@ -64,6 +74,13 @@ export async function createOrder(req: Request, res: Response) {
   // Online orders wait for a verified Razorpay payment; without keys (development, tests) it is simulated.
   const online = body.paymentMethod !== 'cod';
   const paidNow = online && onlinePaymentsSimulated();
+
+  // Cash on delivery is confirmed with a code sent to the account's email, so a stolen session cannot
+  // order to any address. The check uses up a try; the code itself is cleared once the order is placed.
+  if (!online) {
+    if (!body.codCode) throw ApiError.badRequest('Enter the 6-digit code we emailed you to confirm cash on delivery.', { codCode: 'Enter the code.' });
+    await useOtp(user._id, 'cod', body.codCode);
+  }
 
   const address = body.addressId ? user.addresses.find((a) => String(a._id) === body.addressId) : body.address;
   if (!address) throw ApiError.badRequest('Choose a delivery address.', { addressId: 'Address not found.' });
@@ -175,8 +192,9 @@ export async function createOrder(req: Request, res: Response) {
     await user.save();
   }
 
+  if (!online) await User.updateOne({ _id: user._id, 'otp.purpose': 'cod' }, { $unset: { otp: 1 } });
   // An order waiting for its online payment is announced once the payment is verified.
-  if (!checkout) void sendOrderEmail(order!);
+  if (!checkout) void sendOrderEmail(order!, 'placed');
   return created(res, { ...order!.toJSON(), checkout }, checkout ? 'Order placed. Complete the payment to confirm it.' : 'Order placed.');
 }
 

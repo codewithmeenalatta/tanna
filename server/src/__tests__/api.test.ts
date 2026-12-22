@@ -26,8 +26,8 @@ vi.mock('../services/mailer', () => ({
   sendOtpEmail: vi.fn(async (to: string, code: string) => {
     mail.codes.set(to, code);
   }),
-  sendOrderEmail: vi.fn(async (order: { number: string; status: string }) => {
-    mail.orders.push(`${order.number} ${order.status}`);
+  sendOrderEmail: vi.fn(async (order: { number: string; status: string }, event = order.status) => {
+    mail.orders.push(`${order.number} ${event}`);
   }),
 }));
 
@@ -70,6 +70,13 @@ async function waitForLook(agent: Agent, id: string) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error('The look never finished.');
+}
+
+/** Asks for a cash on delivery code (skipping the one-minute resend wait) and returns it as emailed. */
+async function codCode(agent: Agent, email: string): Promise<string> {
+  await User.updateOne({ email }, { $unset: { otp: 1 } });
+  expect((await agent.post('/api/orders/cod-code')).status).toBe(200);
+  return mail.codes.get(email)!;
 }
 
 function signIn(email: string, password: string) {
@@ -325,8 +332,39 @@ describe('bag, checkout and orders', () => {
     expect(cancelled.body.data.payment.status).toBe('refunded');
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(2);
     // One email when placed, one for the cancel that won; Pune is in the warehouse's postal zone (4 days).
-    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} ${res.body.data.status}`, `${number} cancelled`]);
+    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} placed`, `${number} cancelled`]);
     expect(Math.round((Date.parse(res.body.data.expectedBy) - Date.parse(res.body.data.createdAt)) / 86_400_000)).toBe(4);
+  });
+
+  it('places a cash on delivery order only with the code emailed to the shopper', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const addressId = (await agent.get('/api/auth/me')).body.data.addresses[0]._id;
+    const cod = (codCode?: string) => agent.post('/api/orders').send({ addressId, paymentMethod: 'cod', codCode });
+    await User.updateOne({ email }, { $unset: { otp: 1 } });
+    expect((await agent.post('/api/orders/cod-code')).status).toBe(400); // nothing in the bag, no email
+
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    expect((await cod()).status).toBe(400);
+    const code = await codCode(agent, email);
+    const otp = (await User.findOne({ email }).select('+otp'))!.otp!;
+    expect(otp.purpose).toBe('cod');
+    expect(otp.expiresAt.getTime() - otp.sentAt.getTime()).toBe(5 * 60_000);
+    expect((await agent.post('/api/orders/cod-code')).status).toBe(429); // resend waits a minute
+
+    const wrong = await cod(code === '000000' ? '111111' : '000000');
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.message).toContain('4 tries left');
+    await User.updateOne({ email }, { $set: { 'otp.expiresAt': new Date(Date.now() - 1000) } });
+    expect((await cod(code)).status).toBe(400); // right but expired
+
+    const placed = await cod(await codCode(agent, email));
+    expect(placed.status).toBe(201);
+    expect(placed.body.data.payment).toMatchObject({ method: 'cod', status: 'pending' });
+    expect((await User.findOne({ email }).select('+otp'))?.otp).toBeFalsy(); // used up
+    expect(mail.orders).toContain(`${placed.body.data.number} placed`);
+    await agent.post(`/api/orders/${placed.body.data.number}/cancel`);
   });
 
   it('refuses to oversell the last piece', async () => {
@@ -334,7 +372,7 @@ describe('bag, checkout and orders', () => {
     const saree = await Dress.findOne({ slug: 'test-saree' });
     await agent.post('/api/cart/items').send({ dressId: String(saree?._id), size: 'M', qty: 3 });
     const me = await agent.get('/api/auth/me');
-    const res = await agent.post('/api/orders').send({ addressId: me.body.data.addresses[0]._id, paymentMethod: 'cod' });
+    const res = await agent.post('/api/orders').send({ addressId: me.body.data.addresses[0]._id, paymentMethod: 'cod', codCode: await codCode(agent, 'aanya@example.test') });
     expect(res.status).toBe(409);
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'M')?.stock).toBe(1);
     expect((await agent.get('/api/cart')).body.data.count).toBe(3); // a failed order leaves the bag as it was
@@ -351,6 +389,7 @@ describe('bag, checkout and orders', () => {
     const tampered = {
       addressId: me.body.data.addresses[0]._id,
       paymentMethod: 'cod',
+      codCode: await codCode(agent, 'aanya@example.test'),
       idempotencyKey: key,
       items: [{ dress: String(midi?._id), size: 'M', qty: 1, unitPrice: 1, mrp: 1 }],
       subtotal: 1,
@@ -761,6 +800,7 @@ describe('online payments (Razorpay test mode)', () => {
     const verified = await agent.post('/api/payments/verify').send({ ...proof, razorpay_signature: sign(`${checkout.razorpayOrderId}|${paymentId}`, keys.keySecret) });
     expect(verified.status).toBe(200);
     expect(verified.body.data.order).toMatchObject({ status: 'confirmed', payment: { status: 'paid', reference: paymentId } });
+    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} placed`]); // the confirmation goes out once paid
     // The webhook for the same payment arrives too; the order is confirmed once.
     const event = captured(checkout.razorpayOrderId, paymentId);
     expect((await webhook(event, sign(event, keys.webhookSecret))).status).toBe(200);

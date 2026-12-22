@@ -6,6 +6,8 @@ import { ApiError } from '../utils/ApiError';
 import { sendOtpEmail } from './mailer';
 
 export const OTP_TTL_MS = 10 * 60_000;
+/** A cash on delivery code is asked for at the moment of ordering, so it lives shorter. */
+export const COD_OTP_TTL_MS = 5 * 60_000;
 export const OTP_COOLDOWN_MS = 60_000;
 export const OTP_MAX_ATTEMPTS = 5;
 
@@ -17,7 +19,8 @@ const hashCode = (userId: Types.ObjectId, purpose: OtpPurpose, code: string) =>
 export async function sendOtp(user: UserDocument, purpose: OtpPurpose): Promise<void> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const now = new Date();
-  const otp = { purpose, hash: hashCode(user._id, purpose, code), expiresAt: new Date(now.getTime() + OTP_TTL_MS), attempts: 0, sentAt: now };
+  const ttl = purpose === 'cod' ? COD_OTP_TTL_MS : OTP_TTL_MS;
+  const otp = { purpose, hash: hashCode(user._id, purpose, code), expiresAt: new Date(now.getTime() + ttl), attempts: 0, sentAt: now };
   // One conditional write, so two quick clicks cannot both send an email.
   const claimed = await User.updateOne(
     { _id: user._id, $or: [{ 'otp.sentAt': { $exists: false } }, { 'otp.sentAt': { $lte: new Date(now.getTime() - OTP_COOLDOWN_MS) } }] },
@@ -25,7 +28,7 @@ export async function sendOtp(user: UserDocument, purpose: OtpPurpose): Promise<
   );
   if (claimed.modifiedCount !== 1) throw new ApiError(429, 'A code was sent less than a minute ago. Check your inbox, or wait a minute and ask again.');
   try {
-    await sendOtpEmail(user.email, code, purpose);
+    await sendOtpEmail(user.email, code, purpose, ttl / 60_000);
   } catch (err) {
     await User.updateOne({ _id: user._id }, { $unset: { otp: 1 } });
     if (err instanceof ApiError) throw err;

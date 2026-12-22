@@ -67,25 +67,49 @@ describe('GST invoices', () => {
 describe('order emails and setup line', () => {
   const order = {
     number: 'TA261222-12345',
-    status: 'shipped' as const,
+    status: 'placed' as const,
     items: [{ name: 'Chandni Ivory Lehenga', size: 'M', qty: 2, unitPrice: 4290 }],
+    shipping: 99,
     total: 8679,
     expectedBy: new Date('2026-12-27T06:00:00Z'),
+    payment: { method: 'cod', status: 'pending', reference: '' },
+    address: { fullName: 'Ananya Rao', phone: '9823012345', line1: '302 Lotus Residency', line2: 'Baner', city: 'Pune', state: 'Maharashtra', pincode: '411045' },
+    timeline: [{ status: 'placed', at: new Date(), note: '' }],
   } as unknown as Parameters<typeof orderEmail>[0];
 
-  it('names the order, the items, the total and the tracking link', () => {
+  it('confirms a placed order with its ID, items, total in rupees, payment and address', () => {
     const { subject, text } = orderEmail(order, 'Ananya Rao');
-    expect(subject).toBe('Order TA261222-12345 has shipped');
+    expect(subject).toBe('Order TA261222-12345 placed successfully');
     expect(text).toMatch(/^Hi Ananya,/);
-    expect(text).toContain('Chandni Ivory Lehenga, size M, qty 2: Rs. 8,580');
-    expect(text).toContain('Total: Rs. 8,679');
-    expect(text).toContain('Expected by 27 December.');
-    expect(text).toContain('/account/orders/TA261222-12345');
+    for (const line of [
+      'Order ID: TA261222-12345',
+      'Payment: Cash on delivery. Please keep ₹8,679 ready when it arrives.',
+      'Expected by 27 December.',
+      '- Chandni Ivory Lehenga, size M, qty 2: ₹8,580',
+      'Shipping: ₹99',
+      'Total: ₹8,679',
+      'Ananya Rao, 9823012345\n302 Lotus Residency, Baner\nPune, Maharashtra 411045',
+      '/account/orders/TA261222-12345',
+    ]) {
+      expect(text).toContain(line);
+    }
     expect(text).not.toMatch(/\n\n\n/);
   });
 
-  it('drops the delivery date once the order is delivered or cancelled', () => {
-    expect(orderEmail({ ...order, status: 'cancelled' }, 'A').text).not.toContain('Expected by');
+  it('sends the same confirmation for a paid online order', () => {
+    const { subject, text } = orderEmail({ ...order, status: 'confirmed', payment: { method: 'upi', status: 'paid', reference: 'pay_1' } }, 'A', 'placed');
+    expect(subject).toBe('Order TA261222-12345 placed successfully');
+    expect(text).toContain('Payment: Paid online (UPI)');
+  });
+
+  it('keeps the cancel email short, with the reason and any refund', () => {
+    const cancelled = { ...order, status: 'cancelled' as const, timeline: [...order.timeline, { status: 'cancelled' as const, at: new Date(), note: 'Cancelled by you.' }] };
+    const cod = orderEmail(cancelled, 'A');
+    expect(cod.subject).toBe('Order TA261222-12345 was cancelled');
+    expect(cod.text).toContain('Your order TA261222-12345 was cancelled.\nCancelled by you.');
+    expect(cod.text).not.toMatch(/Chandni|Expected by|goes back/);
+    const paid = orderEmail({ ...cancelled, payment: { method: 'card', status: 'refunded', reference: 'pay_1' } }, 'A');
+    expect(paid.text).toContain('The ₹8,679 you paid goes back to the same payment method');
   });
 
   it('describes the setup without printing any key', () => {

@@ -253,10 +253,17 @@ their pricing before you enable one.
 in `server/.env` to send real emails. Without them, development prints each code in the API
 console. Accounts that existed before email codes were added count as confirmed.
 
-**Order emails.** With SMTP set, shoppers get a plain-text email when an order is placed (online
-orders once the payment is verified), at each status change from the admin panel, and when it is
-cancelled. Each one lists the items, the total, the expected date and a tracking link. Without
-SMTP, development logs one line per email instead. A failed email never fails the order.
+**Cash on delivery code.** Choosing cash on delivery at checkout emails a 6-digit code to the
+shopper's account email. The order is created only after the right code is entered (5 minutes,
+5 tries, a new code after a minute), so a stolen session cannot send cash on delivery orders to
+any address. Without SMTP, development prints this code in the API console too.
+
+**Order emails.** With SMTP set, shoppers get an "Order placed successfully" email with the order
+ID, items, total, payment method (cash on delivery or paid online) and delivery address. Cash on
+delivery orders get it once the code is accepted, online orders once the payment is verified.
+Status changes from the admin panel and cancellations get a short email with a tracking link
+(cancellations also give the reason and any refund). Without SMTP, development logs one line per
+email instead. A failed email never fails the order.
 
 **Razorpay.** Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (use the `rzp_test_` keys from the
 Razorpay dashboard while testing). Then:
@@ -339,7 +346,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 51 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 53 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm test` | Photo framing checks (Node's built-in test runner) |

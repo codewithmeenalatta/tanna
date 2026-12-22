@@ -28,9 +28,9 @@ export interface IMeasurements {
   suggestedSize: Size | null;
 }
 
-export type OtpPurpose = 'verify' | 'reset';
+export type OtpPurpose = 'verify' | 'reset' | 'cod';
 
-/** The one emailed code a user may hold (sign-up check or password reset). Only its hash is stored. */
+/** The one emailed code a user may hold (sign-up check, password reset or a cash on delivery order). Only its hash is stored. */
 export interface IOtp {
   purpose: OtpPurpose;
   hash: string;
@@ -107,7 +107,7 @@ const userSchema = new Schema<IUser>(
     otp: {
       type: new Schema<IOtp>(
         {
-          purpose: { type: String, enum: ['verify', 'reset'], required: true },
+          purpose: { type: String, enum: ['verify', 'reset', 'cod'], required: true },
           hash: { type: String, required: true },
           expiresAt: { type: Date, required: true },
           attempts: { type: Number, default: 0 },

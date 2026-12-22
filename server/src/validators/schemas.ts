@@ -149,6 +149,8 @@ export const orderCreateSchema = z
     addressId: objectId.optional(),
     address: addressSchema.optional(),
     paymentMethod: z.enum(PAYMENT_METHODS),
+    /** The emailed code that confirms a cash on delivery order. */
+    codCode: otpCode.optional(),
     idempotencyKey: z.string().trim().min(16).max(64).optional(),
   })
   .refine((v) => v.addressId || v.address, { message: 'Choose a delivery address.', path: ['addressId'] });

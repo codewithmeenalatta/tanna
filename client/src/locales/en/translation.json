@@ -321,7 +321,11 @@
     "labelHome": "Home",
     "labelWork": "Work",
     "makeDefault": "Make this my default address",
-    "default": "Default"
+    "default": "Default",
+    "codTitle": "Confirm cash on delivery",
+    "codBody": "We emailed a 6-digit code to {{email}}. Enter it to place your order.",
+    "codCodeHint": "It works for 5 minutes. Check your spam folder if it is not in your inbox.",
+    "codConfirm": "Place order, pay {{total}} on delivery"
   },
   "auth": {
     "signInTitle": "Welcome back",
