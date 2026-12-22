@@ -1,6 +1,6 @@
 # Taana: AI virtual try-on and ethnic fashion commerce
 
-[![CI](https://github.com/codewithmeenalatta/taana/actions/workflows/ci.yml/badge.svg)](https://github.com/codewithmeenalatta/taana/actions/workflows/ci.yml)
+[![CI](https://github.com/codewithmeenalatta/tanna/actions/workflows/ci.yml/badge.svg)](https://github.com/codewithmeenalatta/tanna/actions/workflows/ci.yml)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
