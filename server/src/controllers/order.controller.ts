@@ -5,7 +5,7 @@ import type { OrderStatus } from '../config/catalog';
 import { currentUser } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { Cart } from '../models/misc';
-import { Order, type IOrderItem, type OrderDocument } from '../models/Order';
+import { COURIER, Order, trackingFields, type IOrderItem, type OrderDocument } from '../models/Order';
 import { User } from '../models/User';
 import { invoicePdf } from '../services/invoice';
 import { sendOrderEmail } from '../services/mailer';
@@ -15,7 +15,7 @@ import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
 import { randomId } from '../utils/text';
 import type { orderCreateSchema } from '../validators/schemas';
-import { deliveryDays, shippingFor } from './cart.controller';
+import { deliveryDays, shipByDate, shippingFor } from './cart.controller';
 
 const CANCELLABLE: OrderStatus[] = ['placed', 'confirmed'];
 const INVOICED: OrderStatus[] = ['confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
@@ -35,16 +35,30 @@ export async function restock(items: Pick<IOrderItem, 'dress' | 'size' | 'qty'>[
   );
 }
 
+const FULFILMENT_CENTRE = 'Taana Fulfilment Centre, Mumbai';
+
+/** Where each step happens and what it says, when the admin leaves those fields empty. */
+const STOPS: Partial<Record<OrderStatus, { location: string; note: string }>> = {
+  confirmed: { location: FULFILMENT_CENTRE, note: 'The seller confirmed your order.' },
+  packed: { location: FULFILMENT_CENTRE, note: 'Packed and ready for pickup.' },
+  shipped: { location: FULFILMENT_CENTRE, note: `Handed to ${COURIER}. In transit to the destination hub.` },
+  out_for_delivery: { location: '{city} delivery hub', note: 'Out for delivery with a local courier.' },
+  delivered: { location: '{city}', note: 'Delivered.' },
+};
+
 /**
  * Moves an order to `to` in one write, and only while its status is still one of `from`, so two requests
  * (a double click, the shopper and an admin at once) cannot both cancel it and put the stock back twice.
  */
-export async function moveOrder(order: OrderDocument, from: OrderStatus[], to: OrderStatus, note = ''): Promise<OrderDocument> {
+export async function moveOrder(order: OrderDocument, from: OrderStatus[], to: OrderStatus, note = '', location = ''): Promise<OrderDocument> {
   const { method, status: paidStatus } = order.payment;
   const payment = to === 'cancelled' && paidStatus === 'paid' ? 'refunded' : to === 'delivered' && method === 'cod' ? 'paid' : paidStatus;
+  const stop = STOPS[to];
+  const event = { status: to, at: new Date(), note: note || stop?.note || '', location: location || stop?.location.replace('{city}', order.address.city) || '' };
+  const tracking = to !== 'cancelled' && !order.trackingNumber ? trackingFields() : {};
   const moved = await Order.findOneAndUpdate(
     { _id: order._id, status: { $in: from } },
-    { $set: { status: to, 'payment.status': payment }, $push: { timeline: { status: to, at: new Date(), note } } },
+    { $set: { status: to, 'payment.status': payment, ...tracking }, $push: { timeline: event } },
     { new: true },
   );
   if (!moved) throw ApiError.conflict('This order was changed at the same moment by someone else. Reload and try again.');
@@ -158,6 +172,7 @@ export async function createOrder(req: Request, res: Response) {
           status: 'placed',
           timeline: [{ status: 'placed', at: now, note }],
           expectedBy: new Date(now.getTime() + deliveryDays(address.pincode) * 86_400_000),
+          estimatedShipDate: shipByDate(now),
           idempotencyKey: body.idempotencyKey,
         });
       } catch (err) {

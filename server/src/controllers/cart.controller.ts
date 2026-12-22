@@ -19,6 +19,12 @@ const SHIP_FROM = env.seller.address.match(/\b[1-9]\d{5}\b/)?.[0] ?? '400001';
  * Days from order to doorstep: 3 in the warehouse's own district, 4 in its postal zone, 6 elsewhere.
  * shortcut: a postal-zone guess, not courier data; switch to the courier's serviceability API once shipping is live.
  */
+/** Orders placed before 2 PM India time ship the next day; later ones the day after. */
+export function shipByDate(placedAt: Date): Date {
+  const istHour = new Date(placedAt.getTime() + 330 * 60_000).getUTCHours();
+  return new Date(placedAt.getTime() + (istHour < 14 ? 1 : 2) * 86_400_000);
+}
+
 export function deliveryDays(pincode: string): number {
   return pincode.slice(0, 3) === SHIP_FROM.slice(0, 3) ? 3 : pincode[0] === SHIP_FROM[0] ? 4 : 6;
 }

@@ -32,7 +32,8 @@ the webcam or on an uploaded photo. It comes with a shopper account area and an 
     the normal try-on. If either step fails, the credit comes back.
 - **Plans:** Free (10 photo try-ons a month), Pro Stylist (₹499, 150) and Brand Studio (₹2,999,
   2,000). The live camera is always free and unlimited.
-- **Account:** profile and measurements, addresses, orders with a tracking timeline and a GST
+- **Account:** profile and measurements, addresses, orders with a tracking timeline (exact time and
+  place of each step, ship-by and delivery dates, courier and tracking ID) and a GST
   invoice PDF, try-on gallery (deleting a look also deletes your photo), plan and credits.
 - **Admin** (`/admin`):
   - Analytics.
@@ -355,7 +356,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 54 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 57 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm test` | Photo framing checks (Node's built-in test runner) |

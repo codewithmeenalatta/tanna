@@ -15,15 +15,17 @@ function OrderPanel({ order, nextStatus, onUpdated }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const [note, setNote] = useState('');
+  const [location, setLocation] = useState('');
   const [busy, setBusy] = useState('');
   const next = nextStatus?.[order.status] ?? [];
 
   const move = async (status) => {
     setBusy(status);
     try {
-      const res = await patch(`/admin/orders/${order._id}/status`, { status, note: note.trim() });
+      const res = await patch(`/admin/orders/${order._id}/status`, { status, note: note.trim(), location: location.trim() });
       toast.success(t('admin.orders.updated'));
       setNote('');
+      setLocation('');
       onUpdated(res.data);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -37,16 +39,34 @@ function OrderPanel({ order, nextStatus, onUpdated }) {
       <div className="flex flex-wrap items-center gap-3">
         <Pill tone={ORDER_STATUS_TONE[order.status]}>{t(`orders.status.${order.status}`)}</Pill>
         <span className="text-sm text-taupe">{formatDateTime(order.createdAt, i18n.language)}</span>
+        {order.trackingNumber ? (
+          <span className="text-sm">
+            {t('admin.orders.tracking')}: {order.courierName} <span className="font-medium tabular-nums">{order.trackingNumber}</span>
+          </span>
+        ) : null}
       </div>
 
       <section>
         <h3 className="mb-2 text-[15px] font-medium">{t('admin.orders.update')}</h3>
         {next.length ? (
           <>
-            <label htmlFor="order-note" className="label">
-              {t('admin.orders.note')}
-            </label>
-            <input id="order-note" className="field" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="order-location" className="label">
+                  {t('admin.orders.location')}
+                </label>
+                <input id="order-location" className="field" value={location} maxLength={100} onChange={(e) => setLocation(e.target.value)} aria-describedby="order-location-hint" />
+              </div>
+              <div>
+                <label htmlFor="order-note" className="label">
+                  {t('admin.orders.note')}
+                </label>
+                <input id="order-note" className="field" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+              </div>
+            </div>
+            <p id="order-location-hint" className="mt-1.5 text-sm text-taupe">
+              {t('admin.orders.locationHint')}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {next.map((s) => (
                 <button
@@ -109,6 +129,7 @@ function OrderPanel({ order, nextStatus, onUpdated }) {
                 <p>
                   {t(`orders.status.${step.status}`)} <span className="text-taupe">{formatDateTime(step.at, i18n.language)}</span>
                 </p>
+                {step.location && <p>{step.location}</p>}
                 {step.note && <p className="text-taupe">{step.note}</p>}
               </div>
             </li>

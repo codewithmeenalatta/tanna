@@ -87,7 +87,7 @@ export async function adminUpdateOrderStatus(req: Request, res: Response) {
   if (!NEXT_STATUS[order.status].includes(body.status)) {
     throw ApiError.badRequest(`An order that is "${order.status.replace(/_/g, ' ')}" cannot move to "${body.status.replace(/_/g, ' ')}".`);
   }
-  const moved = await moveOrder(order, [order.status], body.status, body.note);
+  const moved = await moveOrder(order, [order.status], body.status, body.note, body.location);
   await moved.populate('user', 'name email');
   return ok(res, moved, 200, 'Order updated.');
 }

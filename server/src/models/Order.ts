@@ -1,5 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model, type Types } from 'mongoose';
 import { ORDER_STATUSES, PAYMENT_METHODS, SIZES, type OrderStatus, type PaymentMethod, type Size } from '../config/catalog';
+import { randomId } from '../utils/text';
 
 export interface IOrderItem {
   dress: Types.ObjectId;
@@ -37,8 +38,15 @@ export interface IOrder {
     reference: string;
   };
   status: OrderStatus;
-  timeline: { status: OrderStatus; at: Date; note: string }[];
+  /** Every step the order went through, with its exact time: the tracking history. */
+  timeline: { status: OrderStatus; at: Date; note: string; location: string }[];
+  /** Expected delivery date. */
   expectedBy: Date;
+  /** Expected date the order leaves the warehouse. Orders placed before this field existed have none. */
+  estimatedShipDate?: Date;
+  /** The courier and its tracking (AWB) number, both set once the order is confirmed. */
+  courierName: string;
+  trackingNumber: string;
   /** Sent by the checkout page, once per checkout attempt, so a retried request returns the same order. */
   idempotencyKey?: string;
   createdAt: Date;
@@ -91,11 +99,15 @@ const orderSchema = new Schema<IOrder>(
           status: { type: String, enum: ORDER_STATUSES as unknown as string[], required: true },
           at: { type: Date, default: () => new Date() },
           note: { type: String, default: '', maxlength: 200 },
+          location: { type: String, default: '', maxlength: 100 },
         },
         { _id: false },
       ),
     ],
     expectedBy: { type: Date, required: true },
+    estimatedShipDate: Date,
+    courierName: { type: String, default: '' },
+    trackingNumber: { type: String, default: '' },
     idempotencyKey: { type: String, unique: true, sparse: true },
   },
   { timestamps: true },
@@ -103,5 +115,10 @@ const orderSchema = new Schema<IOrder>(
 
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ createdAt: -1 });
+
+export const COURIER = 'Taana Express';
+
+/** The courier and a fresh tracking (AWB) number, for the write that confirms an order. */
+export const trackingFields = () => ({ courierName: COURIER, trackingNumber: `TN-IN-${randomId(4).toUpperCase()}` });
 
 export const Order: Model<IOrder> = model<IOrder>('Order', orderSchema);

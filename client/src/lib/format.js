@@ -16,11 +16,13 @@ export function discountPercent(price, mrp) {
 
 export function formatDate(value, lang = 'en', opts = { day: 'numeric', month: 'short', year: 'numeric' }) {
   if (!value) return '';
-  return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', opts).format(new Date(value));
+  // India time everywhere, so a shopper abroad sees the same dates as the emails.
+  return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', ...opts }).format(new Date(value));
 }
 
+/** "22 Dec 2026, 4:10 PM" */
 export function formatDateTime(value, lang = 'en') {
-  return formatDate(value, lang, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return formatDate(value, lang, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\b([ap])m\b/, (m) => m.toUpperCase());
 }
 
 /** Builds a query string from an object, skipping empty values. */

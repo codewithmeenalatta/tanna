@@ -5,6 +5,7 @@ import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from 
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { setupSummary } from '../config/env';
 import { gstBreakup, gstRate } from '../services/invoice';
+import { shipByDate } from '../controllers/cart.controller';
 import { orderEmail, otpEmail } from '../services/mailer';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
@@ -72,9 +73,12 @@ describe('order emails and setup line', () => {
     shipping: 99,
     total: 8679,
     expectedBy: new Date('2026-12-27T06:00:00Z'),
+    estimatedShipDate: new Date('2026-12-23T06:00:00Z'),
+    courierName: '',
+    trackingNumber: '',
     payment: { method: 'cod', status: 'pending', reference: '' },
     address: { fullName: 'Ananya Rao', phone: '9823012345', line1: '302 Lotus Residency', line2: 'Baner', city: 'Pune', state: 'Maharashtra', pincode: '411045' },
-    timeline: [{ status: 'placed', at: new Date(), note: '' }],
+    timeline: [{ status: 'placed', at: new Date(), note: '', location: '' }],
   } as unknown as Parameters<typeof orderEmail>[0];
 
   it('confirms a placed order with its ID, items, total in rupees, payment and address', () => {
@@ -84,7 +88,8 @@ describe('order emails and setup line', () => {
     for (const line of [
       'Order ID: TA261222-12345',
       'Payment: Cash on delivery. Please keep ₹8,679 ready when it arrives.',
-      'Expected by 27 December.',
+      'Ships by: 23 Dec 2026',
+      'Expected delivery: 27 Dec 2026',
       '- Chandni Ivory Lehenga, size M, qty 2: ₹8,580',
       'Shipping: ₹99',
       'Total: ₹8,679',
@@ -117,12 +122,46 @@ describe('order emails and setup line', () => {
     }
   });
 
+  it('says when and where a status update happened, with the tracking number', () => {
+    const shipped = {
+      ...order,
+      status: 'shipped' as const,
+      courierName: 'Taana Express',
+      trackingNumber: 'TN-IN-1A2B3C4D',
+      timeline: [
+        ...order.timeline,
+        { status: 'shipped' as const, at: new Date('2026-12-22T10:40:00Z'), note: 'In transit to the destination hub.', location: 'Taana Fulfilment Centre, Mumbai' },
+      ],
+    };
+    const { subject, text, html } = orderEmail(shipped, 'Ananya Rao');
+    expect(subject).toBe('Order TA261222-12345 has shipped');
+    for (const line of [
+      'Status: Shipped',
+      'Updated: 22 Dec 2026, 4:10 PM, Taana Fulfilment Centre, Mumbai',
+      'Note: In transit to the destination hub.',
+      'Tracking: Taana Express TN-IN-1A2B3C4D',
+      'Expected delivery: 27 Dec 2026',
+    ]) {
+      expect(text).toContain(line);
+      expect(html).toContain(line.split(': ')[1]);
+    }
+    expect(text).not.toContain('Ships by'); // already shipped
+    expect(orderEmail({ ...shipped, status: 'delivered' }, 'A').text).not.toContain('Expected delivery');
+  });
+
+  it('ships orders placed before 2 PM India time the next day, later ones the day after', () => {
+    const days = (iso: string) => (shipByDate(new Date(iso)).getTime() - Date.parse(iso)) / 86_400_000;
+    expect(days('2026-12-22T08:29:00Z')).toBe(1); // 1:59 PM in India
+    expect(days('2026-12-22T08:30:00Z')).toBe(2); // 2:00 PM
+    expect(days('2026-12-22T20:00:00Z')).toBe(1); // 1:30 AM the next day in India
+  });
+
   it('keeps the cancel email short, with the reason and any refund', () => {
-    const cancelled = { ...order, status: 'cancelled' as const, timeline: [...order.timeline, { status: 'cancelled' as const, at: new Date(), note: 'Cancelled by you.' }] };
+    const cancelled = { ...order, status: 'cancelled' as const, timeline: [...order.timeline, { status: 'cancelled' as const, at: new Date(), note: 'Cancelled by you.', location: '' }] };
     const cod = orderEmail(cancelled, 'A');
     expect(cod.subject).toBe('Order TA261222-12345 was cancelled');
     expect(cod.text).toContain('Your order TA261222-12345 was cancelled.\nCancelled by you.');
-    expect(cod.text).not.toMatch(/Chandni|Expected by|goes back/);
+    expect(cod.text).not.toMatch(/Chandni|Expected|Tracking|goes back/);
     const paid = orderEmail({ ...cancelled, payment: { method: 'card', status: 'refunded', reference: 'pay_1' } }, 'A');
     expect(paid.text).toContain('The ₹8,679 you paid goes back to the same payment method');
   });

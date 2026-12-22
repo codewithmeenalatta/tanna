@@ -691,6 +691,48 @@ describe('admin', () => {
     expect(final?.timeline.map((t) => t.status)).toEqual(['placed', 'confirmed', 'cancelled']);
   });
 
+  it('records each tracking step with its exact time, place and a tracking number', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const addressId = (await agent.get('/api/auth/me')).body.data.addresses[0]._id;
+    const placed = (await agent.post('/api/orders').send({ addressId, paymentMethod: 'cod', codCode: await codCode(agent, email) })).body.data;
+    const created = Date.parse(placed.createdAt);
+    expect([1, 2]).toContain(Math.round((Date.parse(placed.estimatedShipDate) - created) / 86_400_000));
+    expect(Date.parse(placed.estimatedShipDate)).toBeLessThan(Date.parse(placed.expectedBy));
+    expect(placed.trackingNumber).toBe(''); // no tracking number before the seller confirms
+    expect(Math.abs(Date.parse(placed.timeline[0].at) - created)).toBeLessThan(1000); // the exact moment it was placed
+
+    const move = async (status: string, extra = {}) => {
+      const before = Date.now();
+      const res = await admin.patch(`/api/admin/orders/${placed._id}/status`).send({ status, ...extra });
+      expect(res.status).toBe(200);
+      const step = res.body.data.timeline.at(-1);
+      expect(step.status).toBe(status);
+      expect(Date.parse(step.at)).toBeGreaterThanOrEqual(before - 1000);
+      expect(Date.parse(step.at)).toBeLessThanOrEqual(Date.now());
+      return res.body.data;
+    };
+    const confirmed = await move('confirmed');
+    expect(confirmed.trackingNumber).toMatch(/^TN-IN-[0-9A-F]{8}$/);
+    expect(confirmed.courierName).toBe('Taana Express');
+    expect(confirmed.timeline.at(-1)).toMatchObject({ location: 'Taana Fulfilment Centre, Mumbai', note: 'The seller confirmed your order.' });
+    const packed = await move('packed', { location: 'Jaipur Fulfilment Centre', note: 'Gift wrapped.' });
+    expect(packed.timeline.at(-1)).toMatchObject({ location: 'Jaipur Fulfilment Centre', note: 'Gift wrapped.' });
+    await move('shipped');
+    const out = await move('out_for_delivery');
+    expect(out.timeline.at(-1).location).toBe(`${placed.address.city} delivery hub`);
+    const delivered = await move('delivered');
+    expect(delivered.trackingNumber).toBe(confirmed.trackingNumber); // one number for the whole journey
+    expect(delivered.payment.status).toBe('paid'); // cash collected at the door
+    expect(delivered.timeline.map((e: { status: string }) => e.status)).toEqual(['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered']);
+    expect(mail.orders.filter((m) => m.startsWith(placed.number))).toEqual(
+      ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'].map((s) => `${placed.number} ${s}`),
+    );
+  });
+
   it('lets admins choose which product photo the AI try-on drapes', async () => {
     const admin = await signIn(ADMIN.email, ADMIN.password);
     const data = {

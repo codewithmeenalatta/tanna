@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, CircleCheck, Copy, FileDown } from 'lucide-react';
+import { ArrowLeft, Check, CircleCheck, Copy, FileDown, X } from 'lucide-react';
 import { AddressText } from '../../components/AddressForm';
 import { ErrorState, RowsSkeleton } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -21,6 +21,10 @@ function Tracker({ order }) {
   const reached = Object.fromEntries(order.timeline.map((e) => [e.status, e]));
   const steps = order.status === 'cancelled' ? [...order.timeline.map((e) => e.status)] : FLOW;
   const currentIndex = steps.indexOf(order.status);
+  const upcoming = {
+    shipped: order.estimatedShipDate ? t('orders.shipBy', { date: formatDate(order.estimatedShipDate, i18n.language) }) : '',
+    delivered: t('orders.deliveryBy', { date: formatDate(order.expectedBy, i18n.language) }),
+  };
 
   return (
     <ol className="relative">
@@ -32,12 +36,12 @@ function Tracker({ order }) {
           <li key={status} className="relative grid grid-cols-[28px_1fr] gap-4 pb-6 last:pb-0">
             {!last ? <span className={`absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-0.5 ${i < currentIndex ? 'bg-jade' : 'bg-line'}`} aria-hidden /> : null}
             <span
-              className={`relative z-10 mt-0.5 grid size-7 place-items-center rounded-full border-2 ${
+              className={`relative z-10 mt-0.5 grid size-7 place-items-center rounded-full border-2 text-ivory ${
                 status === 'cancelled' ? 'border-sindoor bg-sindoor' : done ? 'border-jade bg-jade' : 'border-line bg-paper'
               }`}
               aria-hidden
             >
-              {done ? <span className="size-2 rounded-full bg-ivory" /> : null}
+              {status === 'cancelled' ? <X className="size-4" strokeWidth={3} /> : done ? <Check className="size-4" strokeWidth={3} /> : null}
             </span>
             <div>
               <p className={`font-medium ${done ? 'text-ink' : 'text-taupe'}`}>
@@ -45,10 +49,15 @@ function Tracker({ order }) {
                 {i === currentIndex ? <span className="sr-only"> (current)</span> : null}
               </p>
               {event ? (
-                <p className="text-sm text-taupe">
-                  {formatDateTime(event.at, i18n.language)}
-                  {event.note ? `. ${event.note}` : ''}
-                </p>
+                <>
+                  <p className="text-sm tabular-nums">
+                    {formatDateTime(event.at, i18n.language)}
+                    {event.location ? `, ${event.location}` : ''}
+                  </p>
+                  {event.note ? <p className="text-sm text-taupe">{event.note}</p> : null}
+                </>
+              ) : !done && upcoming[status] ? (
+                <p className="text-sm text-taupe">{upcoming[status]}</p>
               ) : null}
             </div>
           </li>
@@ -67,6 +76,12 @@ export default function OrderDetail() {
   const { data: order, error, loading, reload, setData } = useApi(`/orders/${number}`);
   const [busy, setBusy] = useState(false);
   useTitle(t('orders.number', { number }));
+  // Coming back to the tab shows any step an admin added meanwhile.
+  useEffect(() => {
+    const onFocus = () => reload();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [reload]);
 
   if (loading && !order) return <RowsSkeleton count={2} />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
@@ -102,6 +117,23 @@ export default function OrderDetail() {
     }
   };
 
+  const copy = (text, done) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.success(done),
+      () => toast.error(t('toast.copyFailed')),
+    );
+  const { method, status: paid, reference } = order.payment;
+  const paymentLine =
+    method === 'cod'
+      ? t('orders.payment.cod')
+      : paid === 'paid'
+        ? t(reference.startsWith('pay_') ? 'orders.paidRazorpay' : 'orders.paidOnline')
+        : paid === 'refunded'
+          ? t('orders.paymentStatus.refunded')
+          : t('orders.paymentDue');
+  const deliveredAt = order.timeline.find((e) => e.status === 'delivered')?.at;
+  const fact = 'text-sm text-taupe';
+
   return (
     <div>
       <Link to="/account/orders" className="inline-flex min-h-10 items-center gap-2 text-sm text-taupe hover:text-ink">
@@ -112,9 +144,28 @@ export default function OrderDetail() {
       {params.get('placed') ? (
         <div role="status" className="mt-3 flex gap-3 rounded-2xl border border-jade/30 bg-jade-tint/60 p-5">
           <CircleCheck className="mt-0.5 size-6 shrink-0 text-jade" aria-hidden />
-          <div>
+          <div className="flex-1">
             <p className="font-display text-2xl">{t('orders.placed')}</p>
             <p className="text-taupe">{t('orders.placedBody')}</p>
+            <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-3">
+              <div>
+                <dt className={fact}>{t('orders.orderId')}</dt>
+                <dd className="font-medium">{order.number}</dd>
+              </div>
+              {order.estimatedShipDate ? (
+                <div>
+                  <dt className={fact}>{t('orders.shipsBy')}</dt>
+                  <dd className="font-medium">{formatDate(order.estimatedShipDate, i18n.language)}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className={fact}>{t('orders.expectedDelivery')}</dt>
+                <dd className="font-medium">{formatDate(order.expectedBy, i18n.language)}</dd>
+              </div>
+            </dl>
+            <a href="#tracking" className="btn btn-primary mt-4">
+              {t('orders.view')}
+            </a>
           </div>
         </div>
       ) : null}
@@ -131,32 +182,76 @@ export default function OrderDetail() {
         </div>
       ) : null}
 
-      <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-1">
-            <h1 className="font-display text-3xl">{t('orders.number', { number: order.number })}</h1>
-            <button
-              type="button"
-              onClick={() =>
-                navigator.clipboard.writeText(order.number).then(
-                  () => toast.success(t('toast.orderCopied', { number: order.number })),
-                  () => toast.error(t('toast.copyFailed')),
-                )
-              }
-              className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
-              aria-label={t('orders.copyNumber')}
-              title={t('orders.copyNumber')}
-            >
-              <Copy className="size-[18px]" aria-hidden />
-            </button>
+      <section aria-labelledby="order-title" className="mt-6 rounded-2xl border border-line bg-paper p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-1">
+              <h1 id="order-title" className="font-display text-3xl">
+                {t('orders.number', { number: order.number })}
+              </h1>
+              <button
+                type="button"
+                onClick={() => copy(order.number, t('toast.orderCopied', { number: order.number }))}
+                className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
+                aria-label={t('orders.copyNumber')}
+                title={t('orders.copyNumber')}
+              >
+                <Copy className="size-[18px]" aria-hidden />
+              </button>
+            </div>
+            <p className="mt-1 text-taupe">{t('orders.placedOn', { date: formatDateTime(order.createdAt, i18n.language) })}</p>
           </div>
-          <p className="mt-1 text-taupe">{t('orders.placedOn', { date: formatDate(order.createdAt, i18n.language) })}</p>
+          <StatusBadge status={order.status} />
         </div>
-        <StatusBadge status={order.status} />
-      </div>
+        <dl className="mt-5 grid gap-x-8 gap-y-4 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
+          {order.trackingNumber ? (
+            <>
+              <div>
+                <dt className={fact}>{t('orders.courier')}</dt>
+                <dd>{order.courierName}</dd>
+              </div>
+              <div>
+                <dt className={fact}>{t('orders.trackingId')}</dt>
+                <dd className="flex items-center gap-1">
+                  <span className="whitespace-nowrap font-medium tabular-nums">{order.trackingNumber}</span>
+                  <button
+                    type="button"
+                    onClick={() => copy(order.trackingNumber, t('toast.trackingCopied', { id: order.trackingNumber }))}
+                    className="-my-2 grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
+                    aria-label={t('orders.copyTracking')}
+                    title={t('orders.copyTracking')}
+                  >
+                    <Copy className="size-4" aria-hidden />
+                  </button>
+                </dd>
+              </div>
+            </>
+          ) : order.status === 'placed' ? (
+            <div className="sm:col-span-2">
+              <dt className={fact}>{t('orders.trackingPending')}</dt>
+              <dd>{t('orders.trackingPendingBody')}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt className={fact}>{t('orders.paymentInfo')}</dt>
+            <dd>{paymentLine}</dd>
+          </div>
+          {deliveredAt ? (
+            <div>
+              <dt className={fact}>{t('orders.deliveredOn')}</dt>
+              <dd className="font-medium text-jade">{formatDate(deliveredAt, i18n.language)}</dd>
+            </div>
+          ) : order.status !== 'cancelled' ? (
+            <div>
+              <dt className={fact}>{t('orders.expectedDelivery')}</dt>
+              <dd className="font-medium text-jade">{formatDate(order.expectedBy, i18n.language)}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </section>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[1.2fr_1fr]">
-        <section aria-labelledby="track-title" className="rounded-2xl border border-line p-6">
+        <section id="tracking" aria-labelledby="track-title" className="scroll-mt-24 rounded-2xl border border-line p-6">
           <h2 id="track-title" className="font-display text-xl">
             {t('orders.tracking')}
           </h2>

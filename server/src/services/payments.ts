@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../config/env';
 import { Payment, type IPayment } from '../models/misc';
-import { Order, type OrderDocument } from '../models/Order';
+import { Order, trackingFields, type OrderDocument } from '../models/Order';
 import { User } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { startPlan } from './credits';
@@ -79,7 +79,7 @@ export async function settlePayment(gatewayOrderId: string, gatewayPaymentId: st
   const confirmed = await Order.findOneAndUpdate(
     { _id: payment.order, status: 'placed', 'payment.status': 'pending' },
     {
-      $set: { status: 'confirmed', 'payment.status': 'paid', 'payment.reference': gatewayPaymentId },
+      $set: { status: 'confirmed', 'payment.status': 'paid', 'payment.reference': gatewayPaymentId, ...trackingFields() },
       $push: { timeline: { status: 'confirmed', at: new Date(), note: 'Online payment verified.' } },
     },
     { new: true },

@@ -260,6 +260,8 @@ export const adminOrderListQuery = z.object({
 export const orderStatusSchema = z.object({
   status: z.enum(ORDER_STATUSES),
   note: z.string().trim().max(200).default(''),
+  /** Where the step happened, e.g. "Pune delivery hub". Empty gets a default for the step. */
+  location: z.string().trim().max(100).default(''),
 });
 
 export const adminUserListQuery = z.object({

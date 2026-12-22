@@ -94,36 +94,51 @@ const ORDER_NEWS: Record<IOrder['status'], { subject: string; title: string; lin
 };
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+const IST = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' } as const;
+/** "27 Dec 2026" and "22 Dec 2026, 4:10 PM", in India time. */
+export const day = (d: Date) => new Date(d).toLocaleDateString('en-IN', IST);
+export const dayTime = (d: Date) =>
+  new Date(d).toLocaleString('en-IN', { ...IST, hour: 'numeric', minute: '2-digit' }).replace(/\b([ap])m\b/, (m) => m.toUpperCase());
 
-type EmailedOrder = Pick<IOrder, 'number' | 'status' | 'items' | 'shipping' | 'total' | 'expectedBy' | 'payment' | 'address' | 'timeline'>;
+type EmailedOrder = Pick<
+  IOrder,
+  'number' | 'status' | 'items' | 'shipping' | 'total' | 'expectedBy' | 'estimatedShipDate' | 'courierName' | 'trackingNumber' | 'payment' | 'address' | 'timeline'
+>;
 
 /**
  * An order email as plain text and HTML. `event` is the order's status, or 'placed' for the
  * confirmation an online order gets once its payment is verified. The placed email has everything;
- * the rest are short.
+ * status updates say when and where the step happened; cancellations are short.
  */
 export function orderEmail(order: EmailedOrder, name: string, event: IOrder['status'] = order.status): { subject: string; text: string; html: string } {
   const news = ORDER_NEWS[event];
   const first = name.split(' ')[0];
   const link = `${env.clientOrigins[0]}/account/orders/${order.number}`;
   const line = news.line.replace('{n}', order.number);
-  const expected = ['placed', 'confirmed', 'packed', 'shipped'].includes(event)
-    ? `Expected by ${new Date(order.expectedBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}.`
-    : '';
+  const deliveryBy = ['placed', 'confirmed', 'packed', 'shipped'].includes(event) ? day(order.expectedBy) : '';
+  const shipBy = order.estimatedShipDate && ['placed', 'confirmed', 'packed'].includes(event) ? day(order.estimatedShipDate) : '';
   const { method } = order.payment;
   const payment =
     method === 'cod' ? `Cash on delivery. Please keep ${rupees(order.total)} ready when it arrives.` : `Paid online (${method === 'upi' ? 'UPI' : 'card'})`;
   const a = order.address;
   const address = [`${a.fullName}, ${a.phone}`, [a.line1, a.line2].filter(Boolean).join(', '), `${a.city}, ${a.state} ${a.pincode}`];
-  const reason = order.timeline.at(-1)?.note ?? '';
+  const last = order.timeline.at(-1);
   const refund = order.payment.status === 'refunded' ? `The ${rupees(order.total)} you paid goes back to the same payment method within 5 to 7 working days.` : '';
+  const status: [string, string][] = [
+    ['Status', event.charAt(0).toUpperCase() + event.slice(1).replace(/_/g, ' ')],
+    ['Updated', last ? [dayTime(last.at), last.location].filter(Boolean).join(', ') : ''],
+    ['Note', last?.note ?? ''],
+    ['Tracking', order.trackingNumber ? `${order.courierName} ${order.trackingNumber}` : ''],
+    ['Expected delivery', deliveryBy],
+  ];
 
   const body =
     event === 'placed'
       ? [
           `Order ID: ${order.number}`,
           `Payment: ${payment}`,
-          expected,
+          shipBy ? `Ships by: ${shipBy}` : '',
+          `Expected delivery: ${deliveryBy}`,
           '',
           ...order.items.map((i) => `- ${i.name}, size ${i.size}, qty ${i.qty}: ${rupees(i.unitPrice * i.qty)}`),
           `Shipping: ${order.shipping === 0 ? 'Free' : rupees(order.shipping)}`,
@@ -133,8 +148,8 @@ export function orderEmail(order: EmailedOrder, name: string, event: IOrder['sta
           ...address,
         ]
       : event === 'cancelled'
-        ? [reason, refund]
-        : [expected];
+        ? [last?.note ?? '', refund]
+        : status.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
   const text = [`Hi ${first},`, '', line, ...body, '', `Track your order: ${link}`, '', 'Taana']
     .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join('\n');
@@ -162,11 +177,13 @@ export function orderEmail(order: EmailedOrder, name: string, event: IOrder['sta
         facts([
           ['Order ID', order.number],
           ['Payment', payment],
-          ['Delivery', expected.replace(/\.$/, '')],
+          ['Ships by', shipBy],
+          ['Expected delivery', deliveryBy],
         ]) +
         summary +
         `<p style="margin:0 0 4px;color:${C.muted};font-size:13px;">Delivering to</p><p style="margin:0;">${address.map(esc).join('<br>')}</p>`
-      : para(`Hi ${first}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`) + para(event === 'cancelled' ? reason : expected) + para(event === 'cancelled' ? refund : '');
+      : para(`Hi ${first}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`) +
+        (event === 'cancelled' ? para(last?.note ?? '') + para(refund) : facts(status));
   const html = layout(`${news.subject.replace('{n}', order.number)}. ${event === 'placed' ? `Total ${rupees(order.total)}.` : ''}`, heading(news.title) + htmlBody + button(link, event === 'cancelled' ? 'View order' : 'Track your order'));
 
   return { subject: news.subject.replace('{n}', order.number), text, html };

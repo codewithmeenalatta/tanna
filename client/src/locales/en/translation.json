@@ -459,7 +459,20 @@
       "refunded": "Refunded"
     },
     "invoice": "Download GST invoice (PDF)",
-    "copyNumber": "Copy order number"
+    "copyNumber": "Copy order number",
+    "orderId": "Order ID",
+    "courier": "Courier",
+    "trackingId": "Tracking ID",
+    "copyTracking": "Copy tracking ID",
+    "trackingPending": "Courier and tracking ID",
+    "trackingPendingBody": "Given as soon as the seller confirms your order.",
+    "paidRazorpay": "Paid online via Razorpay",
+    "paidOnline": "Paid online",
+    "paymentDue": "Online payment pending",
+    "expectedDelivery": "Expected delivery",
+    "shipsBy": "Ships by",
+    "shipBy": "Expected to ship by {{date}}",
+    "deliveryBy": "Expected delivery by {{date}}"
   },
   "gallery": {
     "title": "Try-on gallery",
@@ -593,7 +606,8 @@
     "planCancelled": "{{name}} is cancelled. It stays active until {{date}}.",
     "lookDeleted": "Look deleted.",
     "orderCopied": "Order number {{number}} copied",
-    "copyFailed": "Couldn't copy. Select the number and copy it yourself."
+    "copyFailed": "Couldn't copy. Select the number and copy it yourself.",
+    "trackingCopied": "Tracking ID {{id}} copied"
   },
   "studio": {
     "title": "Try-on studio",
@@ -948,7 +962,10 @@
       "updated": "Order updated.",
       "final": "This order is {{status}}. There are no further steps.",
       "address": "Delivery address",
-      "timeline": "Timeline"
+      "timeline": "Timeline",
+      "location": "Location (optional)",
+      "locationHint": "Leave empty for the usual place: the fulfilment centre, or the customer’s city hub for the last steps.",
+      "tracking": "Tracking"
     },
     "users": {
       "title": "Customers",
