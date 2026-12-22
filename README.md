@@ -1,7 +1,6 @@
 # Taana: AI virtual try-on and ethnic fashion commerce
 
-<!-- Replace <YOUR_GITHUB_USERNAME>/taana in the CI badge with this repository's owner/name once it is on GitHub. -->
-[![CI](https://github.com/<YOUR_GITHUB_USERNAME>/taana/actions/workflows/ci.yml/badge.svg)](https://github.com/<YOUR_GITHUB_USERNAME>/taana/actions/workflows/ci.yml)
+[![CI](https://github.com/codewithmeenalatta/taana/actions/workflows/ci.yml/badge.svg)](https://github.com/codewithmeenalatta/taana/actions/workflows/ci.yml)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
@@ -18,7 +17,8 @@ photo. Around the try-on is a complete store: catalogue, bag, checkout with cash
 Razorpay, emailed one-time codes, order tracking, GST invoices, plans with try-on credits, and an
 admin console with analytics. The whole interface is in English and Hindi.
 
-**Live demo:** _add the URL here once it is deployed._
+**Live demo:** coming soon. The storefront will run on Vercel and the API on Render (see
+[Deployment](#deployment)).
 
 | Storefront | AI try-on studio |
 | --- | --- |
@@ -257,13 +257,13 @@ Vercel for the storefront and Render for the API.
   (TypeScript is a dev dependency, which `NODE_ENV=production` would skip), start with
   `npm start`, and set the health check path to `/api/health`. Render's disk is wiped on each
   deploy, so attach a disk and point `UPLOAD_DIR` at it to keep uploaded photos.
-- **Vercel** (Root Directory `client`): set `VITE_API_URL=https://<your-api>/api`.
+- **Vercel** (Root Directory `client`): set `VITE_API_URL=https://your-api.onrender.com/api`.
   `client/vercel.json` sends every path to `index.html`, so a refresh on `/studio` works.
 - **Split domains:** set `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address.
   Safari blocks cross-site cookies, so on iPhones and Macs sign-in only lasts when storefront and
   API share a site (for example `taana.in` and `api.taana.in`).
 - **Atlas:** add the server's outbound IP addresses to **Network Access**.
-- **Razorpay webhook:** `https://<your-api>/api/payments/webhook` with events `payment.captured`
+- **Razorpay webhook:** `https://your-api.onrender.com/api/payments/webhook` with events `payment.captured`
   and `order.paid`; its secret goes in `RAZORPAY_WEBHOOK_SECRET`.
 
 In production the session cookie is `Secure`, the API trusts the first proxy, and online payments
@@ -353,3 +353,8 @@ or `images`). Imports arrive as drafts until published.
   `/vendor/mediapipe` (the studio falls back to the jsDelivr CDN meanwhile).
 
 Product photos come from Pexels. The demo catalogue, orders and customers are made up.
+
+## License
+
+[MIT](LICENSE) © 2026 Meena Latta. Product photos come from Pexels under the
+[Pexels license](https://www.pexels.com/license/).
