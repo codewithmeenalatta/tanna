@@ -17,8 +17,8 @@ photo. Around the try-on is a complete store: catalogue, bag, checkout with cash
 Razorpay, emailed one-time codes, order tracking, GST invoices, plans with try-on credits, and an
 admin console with analytics. The whole interface is in English and Hindi.
 
-**Live demo:** coming soon. The storefront will run on Vercel and the API on Render (see
-[Deployment](#deployment)).
+**Live demo:** [taana-beta.vercel.app](https://taana-beta.vercel.app). The storefront runs on Vercel and the
+API on Render's free plan, so the first visit after a quiet spell can take a minute while the API wakes up.
 
 | Storefront | AI try-on studio |
 | --- | --- |
