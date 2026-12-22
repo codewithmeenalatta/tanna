@@ -231,7 +231,7 @@ cd server; npm test
 GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the server's typecheck, build and tests and
 the client's tests and build on every push and pull request to `main`, with no secrets.
 
-61 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
+62 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
 providers stubbed so no real key is ever used:
 
 - **API (34):** auth and email codes, password-change sign-out, cross-site write refusal,
@@ -241,9 +241,9 @@ providers stubbed so no real key is ever used:
   places, admin analytics (admin-only, revenue without cancelled orders, IST daily series) and the
   CSV export, health check, background AI try-ons (failure reasons, credit refunds, half-photo
   extension) and engine fallback when a key is missing.
-- **Units (27):** try-on fit maths, failure classification, catalogue classification, GST maths,
+- **Units (28):** try-on fit maths, failure classification, catalogue classification, GST maths,
   size finder, email content, ship-date cutoff, CSV escaping and formula safety, the setup line
-  never printing a key.
+  never printing a key, restoring catalogue photos and try-on layers on a fresh disk.
 
 The client has photo-framing tests (`cd client; npm test`). `npm run typecheck` and `npm run build`
 in `server/`, and `npm run build` in `client/`, must pass before a commit.
@@ -257,7 +257,8 @@ Vercel for the storefront and Render for the API.
   Render dashboard); it asks for each secret once. By hand: Root Directory `server`, build with `npm ci --include=dev && npm run build`
   (TypeScript is a dev dependency, which `NODE_ENV=production` would skip), start with
   `npm start`, and set the health check path to `/api/health`. Render's disk is wiped on each
-  deploy, so attach a disk and point `UPLOAD_DIR` at it to keep uploaded photos.
+  deploy and restart. The API downloads the catalogue photos again when it starts, but shoppers'
+  photos and admin uploads need a disk: attach one and point `UPLOAD_DIR` at it.
 - **Vercel** (Root Directory `client`): set `VITE_API_URL=https://your-api.onrender.com/api`.
   `client/vercel.json` sends every path to `index.html`, so a refresh on `/studio` works.
 - **Split domains:** set `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address.
@@ -335,7 +336,7 @@ or `images`). Imports arrive as drafts until published.
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | The 61 API and unit tests |
+| `server/` | `npm test` | The 62 API and unit tests |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts (`-- --photos` downloads photos again) |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview |

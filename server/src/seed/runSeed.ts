@@ -89,6 +89,19 @@ async function productImages(item: SeedDress, refresh: boolean, log: (l: string)
   return images;
 }
 
+/**
+ * Product photos and try-on layers are files on this server's disk. Hosts like Render start every
+ * run on an empty disk, and the seed only runs on an empty catalog, so put back the missing ones.
+ */
+export async function restoreCatalogFiles(log: (line: string) => void): Promise<void> {
+  await runPool(SEED_DRESSES, 4, async (item) => {
+    await productImages(item, false, log);
+    if (!(await fileExists(path.join(env.paths.uploadDir, 'layers', `${item.slug}-layer.png`)))) {
+      await savePng(await renderGarmentPng(item.type, item.palette), 'layers', `${item.slug}-layer`);
+    }
+  });
+}
+
 function stockFor(item: SeedDress, index: number): { size: Size; stock: number }[] {
   const r = rng(index + 11);
   const premium = item.price >= 30000;

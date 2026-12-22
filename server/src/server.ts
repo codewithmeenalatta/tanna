@@ -4,7 +4,7 @@ import { env, setupSummary } from './config/env';
 import { expireUnpaidOrders } from './controllers/order.controller';
 import { Dress } from './models/Dress';
 import { User } from './models/User';
-import { runSeed } from './seed/runSeed';
+import { restoreCatalogFiles, runSeed } from './seed/runSeed';
 import { ensureUploadDirs } from './services/storage';
 import { effectiveEngine, getEngineSettings } from './services/tryon/engine';
 import { spaceChain } from './services/tryon/hfSpaces';
@@ -46,6 +46,10 @@ async function main(): Promise<void> {
     console.log('[seed] The catalog is empty, so the demo collection is being added in the background.');
     runSeed({ log: (line) => console.log(`[seed] ${line}`) }).catch((err: unknown) => {
       console.error('[seed] Automatic seeding failed:', err instanceof Error ? err.message : err);
+    });
+  } else {
+    restoreCatalogFiles((line) => console.log(`[seed] ${line}`)).catch((err: unknown) => {
+      console.error('[seed] Restoring catalog photos failed:', err instanceof Error ? err.message : err);
     });
   }
 
