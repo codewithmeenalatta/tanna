@@ -175,15 +175,17 @@ When the API starts it prints one line saying what is switched on, without print
 [setup] Email codes: SMTP (smtp.gmail.com:587) | Razorpay: test keys + webhook | Try-on: huggingface (HF token set)
 ```
 
-**Demo logins** created by `npm run seed`:
+**Demo logins** for your local copy only, created by `npm run seed`. They are switched off on the
+[live demo](https://taana-beta.vercel.app); register your own account there instead.
 
 | Role | Email | Password |
 | --- | --- | --- |
 | Admin | `admin@taana.test` | `TaanaAdmin@2026` |
 | Shopper | `user@taana.test` | `TaanaUser@2026` |
 
-Change or remove these accounts before the site goes on the internet. To make any account an admin,
-run `npm run admin:promote -- someone@example.com` in `server/`.
+Before the site goes on the internet, register your own account, make it an admin with
+`npm run admin:promote -- you@example.com` in `server/`, then deactivate both demo accounts in
+Admin > Customers.
 
 ### Settings
 
