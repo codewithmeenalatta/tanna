@@ -638,6 +638,7 @@
       "backupUsed": "The main model was busy, so a backup made this one.",
       "creditBack": "Your credit was returned.",
       "soon": "a few minutes",
+      "later": "a few hours",
       "waitHours": "about {{h}} h {{m}} min",
       "waitMinutes": "about {{m}} min",
       "errors": {

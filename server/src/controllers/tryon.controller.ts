@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { isValidObjectId, type FilterQuery } from 'mongoose';
 import sharp from 'sharp';
@@ -60,6 +61,22 @@ export async function photoTryOn(req: Request, res: Response) {
   }
 
   const engine = await currentPhotoEngine();
+  // The same photo with the same outfit photo already rendered by AI: hand it back, free and at once.
+  const photoHash =
+    engine === 'smartfit'
+      ? ''
+      : createHash('sha256')
+          .update(req.file.buffer)
+          .update(`|${dress.tryOn.aiGarmentUrl || dress.images[0]?.url || ''}|${engine}`)
+          .digest('hex');
+  if (photoHash) {
+    const cached = await TryOnLook.findOne({ user: user._id, dress: dress._id, photoHash, status: 'done' })
+      .sort({ createdAt: -1 })
+      .populate('dress', LOOK_DRESS_FIELDS)
+      .lean();
+    if (cached) return ok(res, { look: cached, credits: creditSummary(user), cached: true }, 200, 'You tried this on with this photo before.');
+  }
+
   const source: CreditSource | null = await reserveCredit(user._id);
   if (!source) {
     throw new ApiError(
@@ -81,6 +98,7 @@ export async function photoTryOn(req: Request, res: Response) {
         mode: 'photo',
         engine,
         personImageUrl: personUrl,
+        photoHash,
         status: 'processing',
         creditsCharged: 1,
         creditSource: source,

@@ -1,14 +1,36 @@
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DRESS_TYPES } from '../config/catalog';
 import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from '../services/catalog/classify';
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
 import { classifyFailure, toFailure } from '../services/tryon/failures';
-import { imageUrlFrom, spacesFor } from '../services/tryon/hfSpaces';
+import { generateWithSpaces, imageUrlFrom, spacesFor } from '../services/tryon/hfSpaces';
 import { renderSmartFit } from '../services/tryon/smartFit';
 import { retailRound, slugify } from '../utils/text';
+
+// A Space that refuses at once, like ZeroGPU does when the account's runs are used up. Its iterator
+// behaves like @gradio/client 1.x: nothing more after the error, and return() never settles.
+const gradio = vi.hoisted(() => ({
+  connect: vi.fn(async () => ({
+    close: () => {},
+    submit: () => {
+      const events = [
+        { type: 'status', stage: 'pending', position: 0 },
+        { type: 'status', stage: 'error', message: "'You have exceeded your ZeroGPU runs limit. Subscribe to Hugging Face PRO to get 40 min of ZeroGPU quota a day'" },
+      ];
+      const iterator = {
+        [Symbol.asyncIterator]: () => iterator,
+        next: () => (events.length ? Promise.resolve({ value: events.shift(), done: false }) : new Promise(() => {})),
+        return: () => new Promise(() => {}),
+        cancel: async () => {},
+      };
+      return iterator;
+    },
+  })),
+}));
+vi.mock('@gradio/client', () => ({ Client: { connect: gradio.connect } }));
 
 const ANCHORS = { shoulderY: 0.14, shoulderSpan: 220 / 600, hipY: 0.45 };
 
@@ -103,6 +125,7 @@ describe('AI try-on failures and Spaces', () => {
   it('reads ZeroGPU quota errors and when to retry', () => {
     expect(classifyFailure('You have exceeded your GPU quota (60s requested vs. 42s left). Try again in 0:05:12')).toEqual({ code: 'quota', retryAfterSec: 312 });
     expect(classifyFailure('ZeroGPU quota exceeded').code).toBe('quota');
+    expect(classifyFailure('You have exceeded your ZeroGPU runs limit.').code).toBe('quota');
   });
 
   it('tells busy, unavailable, timeout and model errors apart', () => {
@@ -119,6 +142,14 @@ describe('AI try-on failures and Spaces', () => {
     expect(spacesFor('saree')).not.toContain('yisol/IDM-VTON');
     expect(spacesFor('gown')[0]).toBe('jallenjia/Change-Clothes-AI');
   });
+
+  it('stops at once when ZeroGPU refuses, instead of waiting out the time limit', async () => {
+    const started = Date.now();
+    const input = { personJpeg: Buffer.alloc(8), garmentJpeg: Buffer.alloc(8), garmentDescription: 'maxi dress', type: 'maxi' as const };
+    await expect(generateWithSpaces(input)).rejects.toMatchObject({ code: 'quota', model: 'jallenjia/Change-Clothes-AI' });
+    expect(gradio.connect).toHaveBeenCalledTimes(1); // the limit is per account, so no other Space is tried
+    expect(Date.now() - started).toBeLessThan(5_000);
+  }, 10_000);
 
   it('finds the image in every Space output shape', () => {
     const file = { url: 'https://x.hf.space/file=a.png', path: 'a.png' };

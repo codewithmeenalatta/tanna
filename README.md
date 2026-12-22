@@ -148,11 +148,16 @@ Set it only if you want a different version.
 
 - **How a render runs.** It runs in the background, usually in 20 to 45 seconds. The studio shows
   the queue position and the model in use. The next Space is tried when one is busy, asleep or
-  fails, within about five and a half minutes in all.
+  fails. Each Space gets at most 50 seconds and the whole render at most 95, so a stuck Space
+  fails over quickly. Photos go to the Space at 768 × 1024, with 20 denoising steps where the
+  Space allows it (Leffa needs 30).
+- **Repeats are free.** Trying the same photo on the same outfit again returns the earlier
+  result at once, without a new render or a credit.
 - **Change the order.** Set `HF_SPACE` and `HF_BACKUP_SPACES` (comma-separated) in `server/.env`.
 - **Daily limit.** `HF_TOKEN` is needed in practice. A free Hugging Face account gets a few minutes
-  of shared GPU time a day; Pro raises it. When the GPU time runs out, every Space stops until it
-  resets.
+  of shared GPU time and a limited number of runs a day; Pro raises both. When either runs out,
+  every Space refuses at once ("exceeded your ZeroGPU runs limit") until it resets, and the studio
+  says so straight away.
 - **No drawn fallback.** When an AI render fails, the shopper sees why (GPU time used up, queue
   busy, Space asleep, took too long, or the model could not drape the photo), gets the credit
   back, and can retry. A failed render is never swapped for a drawn outfit.

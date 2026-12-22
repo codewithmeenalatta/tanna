@@ -172,7 +172,7 @@ export async function cropPersonForAi(photo: Buffer, pose: PoseLandmarks | null)
   const top = Math.max(0, Math.round((h - cropH) / 2));
   const { data, info } = await sharp(photo)
     .extract({ left, top, width: cropW, height: cropH })
-    .resize({ width: 900, height: 1200, fit: 'fill', withoutEnlargement: true })
+    .resize({ width: AI_WIDTH, height: AI_HEIGHT, fit: 'fill', withoutEnlargement: true })
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height };

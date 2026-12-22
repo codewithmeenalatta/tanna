@@ -32,7 +32,7 @@ export interface PhotoJob {
 }
 
 /** A render with no progress for this long is treated as lost (the API restarted mid-render). */
-export const STALE_AFTER_MS = 10 * 60_000;
+export const STALE_AFTER_MS = 3 * 60_000;
 
 function progressKey(p: SpaceProgress): string {
   return `${p.phase}|${p.model}|${p.queuePosition ?? ''}`;

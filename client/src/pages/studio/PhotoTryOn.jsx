@@ -369,7 +369,7 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
             <>
               <p className="font-medium">{t(`studio.ai.errors.${failureCode}.title`)}</p>
               <p className="mt-1 text-[15px] text-ink/80">
-                {t(`studio.ai.errors.${failureCode}.body`, { wait: waitText(t, failure.retryAfterSec) || t('studio.ai.soon') })}{' '}
+                {t(`studio.ai.errors.${failureCode}.body`, { wait: waitText(t, failure.retryAfterSec) || t(failureCode === 'quota' ? 'studio.ai.later' : 'studio.ai.soon') })}{' '}
                 {t('studio.ai.creditBack')}
               </p>
             </>

@@ -307,6 +307,12 @@ describe('try-on studio', () => {
         expect((meta.width ?? 0) / (meta.height ?? 1)).toBeCloseTo(0.75, 2);
       }
       expect(generate).toHaveBeenCalledTimes(2);
+
+      // The same photo again: the finished look comes back at once, with no render and no credit.
+      const repeat = await send();
+      expect(repeat.status).toBe(200);
+      expect(repeat.body.data).toMatchObject({ cached: true, look: { _id: done.look._id, status: 'done' }, credits: { remaining: 8 } });
+      expect(generate).toHaveBeenCalledTimes(2);
     } finally {
       generate.mockRestore();
       tryOnEnv.hfToken = '';

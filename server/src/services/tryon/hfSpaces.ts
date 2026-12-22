@@ -59,7 +59,7 @@ function idmPayload({ person, garment, description }: PayloadArgs): Record<strin
     garment_des: description,
     is_checked: true, // let the Space build the body mask
     is_checked_crop: false, // the person photo is already cropped to 3:4
-    denoise_steps: 30,
+    denoise_steps: 20, // the lowest IDM-VTON accepts (20 to 40); fewer steps render faster
     seed: 42,
   };
 }
@@ -81,7 +81,7 @@ const KNOWN: Record<string, SpaceAdapter> = {
       src_image_path: person,
       ref_image_path: garment,
       ref_acceleration: false,
-      step: 30,
+      step: 30, // Leffa refuses fewer than 30
       scale: 2.5,
       seed: 42,
       vt_model_type: kind === 'upper_body' ? 'viton_hd' : 'dress_code',
@@ -227,7 +227,12 @@ async function runSpace(
         kind,
         description: input.garmentDescription,
       }));
-      for await (const msg of job) {
+      // Not for-await: leaving that loop early calls the client's return(), which never settles in
+      // @gradio/client 1.x once the Space has sent its last event, so an instant quota error used to
+      // hang until the time limit.
+      const messages = job[Symbol.asyncIterator]();
+      for (let next = await messages.next(); !next.done; next = await messages.next()) {
+        const msg = next.value;
         if (msg.type === 'status') {
           const status = msg as GradioStatusMessage;
           if (status.stage === 'error') throw toFailure(status, space);

@@ -37,6 +37,8 @@ export interface ITryOnLook {
   /** Which credit paid for the render, so a failed or interrupted render can refund it. */
   creditSource: 'allowance' | 'bonus' | '';
   personImageUrl: string;
+  /** Fingerprint of the uploaded photo, outfit photo and engine; a repeat AI try-on reuses the result. */
+  photoHash: string;
   resultImageUrl: string;
   status: 'processing' | 'done' | 'failed';
   error: string;
@@ -77,6 +79,7 @@ const lookSchema = new Schema<ITryOnLook>(
     retryAfterSec: { type: Number, default: null },
     creditSource: { type: String, enum: ['', 'allowance', 'bonus'], default: '' },
     personImageUrl: { type: String, default: '' },
+    photoHash: { type: String, default: '' },
     resultImageUrl: { type: String, default: '' },
     status: { type: String, enum: ['processing', 'done', 'failed'], default: 'processing' },
     error: { type: String, default: '', maxlength: 500 },

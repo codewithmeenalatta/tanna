@@ -138,8 +138,8 @@ export const env = {
       .map((s) => s.trim())
       .filter(Boolean),
     /** Longest wait for one Space (queue + render), and for the whole chain. */
-    hfSpaceTimeoutMs: 150_000,
-    hfBudgetMs: 330_000,
+    hfSpaceTimeoutMs: 50_000,
+    hfBudgetMs: 95_000,
     timeoutMs: 120_000,
     pollIntervalMs: 2_000,
   },

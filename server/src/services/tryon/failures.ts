@@ -21,7 +21,7 @@ export class TryOnFailure extends Error {
   }
 }
 
-const QUOTA = /\bquota\b|exceeded your (?:free )?gpu|gpu (?:usage|time) limit|daily limit|\b402\b/i;
+const QUOTA = /\bquota\b|exceeded your (?:free )?(?:zero)?gpu|gpu (?:usage|time) limit|daily limit|\b402\b/i;
 const BUSY = /queue is full|too many requests|\b429\b|rate.?limit|no gpu (?:was |is )?available|gpus? (?:are|is) (?:all )?busy|\bbusy\b/i;
 const UNAVAILABLE =
   /sleeping|paused|building|not running|runtime.?error|app config|metadata could not|space not found|api (?:info|details)|\b50[234]\b|fetch failed|econnre|enotfound|socket hang up|network|not (?:currently )?available|space (?:is )?(?:stopped|paused)/i;
