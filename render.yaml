@@ -1,0 +1,53 @@
+# Render Blueprint for the Taana API (server/). The storefront (client/) deploys on Vercel.
+# Values marked `sync: false` are secrets: Render asks for them when the Blueprint is created
+# and never stores them in this file.
+services:
+  - type: web
+    name: taana-api
+    runtime: node
+    plan: free # spins down when idle; the first request after that takes about a minute
+    region: singapore # closest Render region to shoppers in India
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SAMESITE
+        value: none # the storefront is on another site (Vercel)
+      - key: MONGODB_DB_NAME
+        value: taana
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HF_SPACE
+        value: yisol/IDM-VTON
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      # Secrets and per-deployment values, entered in the Render dashboard.
+      - key: MONGODB_URI
+        sync: false
+      - key: CLIENT_URL # the Vercel storefront URL, e.g. https://your-app.vercel.app
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: HF_TOKEN
+        sync: false
+      - key: SELLER_ADDRESS
+        sync: false
+      - key: SELLER_STATE
+        sync: false
+      - key: SELLER_GSTIN
+        sync: false

@@ -253,7 +253,8 @@ in `server/`, and `npm run build` in `client/`, must pass before a commit.
 The storefront and API can run as one service (the API serves `client/dist`) or apart, for example
 Vercel for the storefront and Render for the API.
 
-- **Render** (Root Directory `server`): build with `npm ci --include=dev && npm run build`
+- **Render:** [`render.yaml`](render.yaml) is a Blueprint for all of this (New > Blueprint in the
+  Render dashboard); it asks for each secret once. By hand: Root Directory `server`, build with `npm ci --include=dev && npm run build`
   (TypeScript is a dev dependency, which `NODE_ENV=production` would skip), start with
   `npm start`, and set the health check path to `/api/health`. Render's disk is wiped on each
   deploy, so attach a disk and point `UPLOAD_DIR` at it to keep uploaded photos.
