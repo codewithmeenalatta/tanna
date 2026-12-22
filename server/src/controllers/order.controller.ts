@@ -7,12 +7,13 @@ import { Dress } from '../models/Dress';
 import { Cart } from '../models/misc';
 import { Order, type IOrderItem, type OrderDocument } from '../models/Order';
 import { invoicePdf } from '../services/invoice';
+import { sendOrderEmail } from '../services/mailer';
 import { onlinePaymentsSimulated, openPayment, pendingCheckout, type CheckoutInfo } from '../services/payments';
 import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
 import { randomId } from '../utils/text';
 import type { orderCreateSchema } from '../validators/schemas';
-import { shippingFor } from './cart.controller';
+import { deliveryDays, shippingFor } from './cart.controller';
 
 const CANCELLABLE: OrderStatus[] = ['placed', 'confirmed'];
 const INVOICED: OrderStatus[] = ['confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
@@ -46,6 +47,7 @@ export async function moveOrder(order: OrderDocument, from: OrderStatus[], to: O
   );
   if (!moved) throw ApiError.conflict('This order was changed at the same moment by someone else. Reload and try again.');
   if (to === 'cancelled') await restock(moved.items);
+  void sendOrderEmail(moved);
   return moved;
 }
 
@@ -138,7 +140,7 @@ export async function createOrder(req: Request, res: Response) {
           },
           status: 'placed',
           timeline: [{ status: 'placed', at: now, note }],
-          expectedBy: new Date(now.getTime() + 5 * 86_400_000),
+          expectedBy: new Date(now.getTime() + deliveryDays(address.pincode) * 86_400_000),
           idempotencyKey: body.idempotencyKey,
         });
       } catch (err) {
@@ -173,6 +175,8 @@ export async function createOrder(req: Request, res: Response) {
     await user.save();
   }
 
+  // An order waiting for its online payment is announced once the payment is verified.
+  if (!checkout) void sendOrderEmail(order!);
   return created(res, { ...order!.toJSON(), checkout }, checkout ? 'Order placed. Complete the payment to confirm it.' : 'Order placed.');
 }
 

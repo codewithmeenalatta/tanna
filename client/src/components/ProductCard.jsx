@@ -54,6 +54,7 @@ export default function ProductCard({ dress, priority = false }) {
   const second = dress.images?.[1];
   const totalStock = (dress.sizes ?? []).reduce((n, s) => n + s.stock, 0);
   const soldOut = dress.sizes && totalStock === 0;
+  const fewLeft = dress.sizes && totalStock > 0 && totalStock <= 5;
 
   return (
     <article className="group relative flex flex-col">
@@ -76,6 +77,8 @@ export default function ProductCard({ dress, priority = false }) {
         ) : null}
         {soldOut ? (
           <span className="absolute bottom-3 left-3 rounded-full bg-ivory/95 px-3 py-1 text-xs font-medium text-ink">{t('shop.soldOut')}</span>
+        ) : fewLeft ? (
+          <span className="absolute bottom-3 left-3 rounded-full bg-ivory/95 px-3 py-1 text-xs font-medium text-sindoor">{t('shop.onlyLeft', { count: totalStock })}</span>
         ) : null}
       </Link>
 

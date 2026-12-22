@@ -47,6 +47,49 @@ export function Spinner({ label, className = '' }) {
   );
 }
 
+/** A grey block in the shape of content that is still loading. */
+export function Skeleton({ className = '' }) {
+  return <div className={`bg-sand motion-safe:animate-pulse ${className}`} aria-hidden />;
+}
+
+/** Placeholder product cards while a grid loads; `className` sets the columns. */
+export function CardsSkeleton({ count = 6, className = 'grid-cols-2 md:grid-cols-3' }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className={`mt-6 grid gap-x-4 gap-y-10 ${className}`}>
+      <span className="sr-only">{t('common.loading')}</span>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i}>
+          <Skeleton className="aspect-[3/4] rounded-t-[999px] rounded-b-md" />
+          <Skeleton className="mt-3 h-3 w-1/3 rounded" />
+          <Skeleton className="mt-2 h-4 w-3/4 rounded" />
+          <Skeleton className="mt-2 h-4 w-1/4 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder rows (orders, bag lines) while a list loads. */
+export function RowsSkeleton({ count = 3 }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="mt-6 space-y-4">
+      <span className="sr-only">{t('common.loading')}</span>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex gap-4 rounded-2xl border border-line p-5">
+          <Skeleton className="h-24 w-18 shrink-0 rounded-md" />
+          <div className="flex-1 space-y-2.5 pt-1">
+            <Skeleton className="h-4 w-1/2 rounded" />
+            <Skeleton className="h-3 w-1/3 rounded" />
+            <Skeleton className="h-4 w-1/5 rounded" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** `as="h1"` when the empty state is the whole page (404, empty checkout). */
 export function EmptyState({ title, body, action, as: Heading = 'h2' }) {
   return (

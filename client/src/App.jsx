@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
+import { CrashScreen } from './components/ErrorBoundary';
 import Layout from './components/Layout';
 import RequireAuth from './components/RequireAuth';
 import { AuthProvider } from './context/AuthContext';
@@ -41,57 +42,65 @@ const Engine = lazy(() => import('./pages/admin/Engine'));
 const router = createBrowserRouter([
   {
     element: <Layout />,
+    errorElement: <CrashScreen />,
     children: [
-      { index: true, element: <Home /> },
-      { path: 'shop', element: <Shop /> },
-      { path: 'product/:slug', element: <Product /> },
-      { path: 'wishlist', element: <Wishlist /> },
-      { path: 'bag', element: <Cart /> },
+      // A pathless route, so a crashed page keeps the header and footer.
       {
-        path: 'checkout',
-        element: (
-          <RequireAuth>
-            <Checkout />
-          </RequireAuth>
-        ),
-      },
-      { path: 'login', element: <Login /> },
-      { path: 'register', element: <Register /> },
-      {
-        path: 'verify-email',
-        element: (
-          <RequireAuth>
-            <VerifyEmail />
-          </RequireAuth>
-        ),
-      },
-      { path: 'forgot-password', element: <ForgotPassword /> },
-      { path: 'pricing', element: <Pricing /> },
-      { path: 'lookbook', element: <Lookbook /> },
-      { path: 'studio', element: <Studio /> },
-      {
-        path: 'account',
-        element: (
-          <RequireAuth>
-            <AccountLayout />
-          </RequireAuth>
-        ),
+        errorElement: <CrashScreen />,
         children: [
-          { index: true, element: <Overview /> },
-          { path: 'profile', element: <Profile /> },
-          { path: 'addresses', element: <Addresses /> },
-          { path: 'orders', element: <Orders /> },
-          { path: 'orders/:number', element: <OrderDetail /> },
-          { path: 'gallery', element: <Gallery /> },
-          { path: 'plan', element: <Plan /> },
+          { index: true, element: <Home /> },
+          { path: 'shop', element: <Shop /> },
+          { path: 'product/:slug', element: <Product /> },
+          { path: 'wishlist', element: <Wishlist /> },
+          { path: 'bag', element: <Cart /> },
+          {
+            path: 'checkout',
+            element: (
+              <RequireAuth>
+                <Checkout />
+              </RequireAuth>
+            ),
+          },
+          { path: 'login', element: <Login /> },
+          { path: 'register', element: <Register /> },
+          {
+            path: 'verify-email',
+            element: (
+              <RequireAuth>
+                <VerifyEmail />
+              </RequireAuth>
+            ),
+          },
+          { path: 'forgot-password', element: <ForgotPassword /> },
+          { path: 'pricing', element: <Pricing /> },
+          { path: 'lookbook', element: <Lookbook /> },
+          { path: 'studio', element: <Studio /> },
+          {
+            path: 'account',
+            element: (
+              <RequireAuth>
+                <AccountLayout />
+              </RequireAuth>
+            ),
+            children: [
+              { index: true, element: <Overview /> },
+              { path: 'profile', element: <Profile /> },
+              { path: 'addresses', element: <Addresses /> },
+              { path: 'orders', element: <Orders /> },
+              { path: 'orders/:number', element: <OrderDetail /> },
+              { path: 'gallery', element: <Gallery /> },
+              { path: 'plan', element: <Plan /> },
+            ],
+          },
+          { path: '*', element: <NotFound /> },
         ],
       },
-      { path: '*', element: <NotFound /> },
     ],
   },
   {
     // The admin panel has its own layout (sidebar, no shop header or footer).
     path: 'admin',
+    errorElement: <CrashScreen />,
     element: (
       <Suspense fallback={<Spinner />}>
         <RequireAuth role="admin">

@@ -3,8 +3,17 @@
 Taana is a fashion storefront where shoppers try clothes on before buying, either live through
 the webcam or on an uploaded photo. It comes with a shopper account area and an admin panel.
 
-- **Storefront:** home, shop with filters, product pages with a size finder, wishlist, bag,
-  checkout (cash on delivery, or UPI/card through Razorpay) and order tracking. English and Hindi.
+**Live site:** _add the URL here once it is deployed._
+
+<!-- Screenshots: save them in docs/screenshots/ and uncomment.
+![Shop](docs/screenshots/shop.png)
+![Try-on studio](docs/screenshots/studio.png)
+![Order tracking and GST invoice](docs/screenshots/order.png)
+-->
+
+- **Storefront:** home, shop with filters, product pages with a size finder, stock left per size
+  and a delivery date by PIN code, wishlist, bag, checkout (cash on delivery, or UPI/card through
+  Razorpay), order tracking and order emails. English and Hindi.
 - **Accounts:** sign-up with a 6-digit email code (throwaway inboxes refused), password reset by
   email code. Orders and photo try-on credits open once the email is confirmed.
 - **Try-on studio** (`/studio`):
@@ -41,6 +50,28 @@ virtual-tryon-app/
   _legacy/  the previous version of the project, kept locally only (git-ignored)
 ```
 
+## How it fits together
+
+- The **storefront** is a single-page React app. In development Vite proxies `/api` and
+  `/uploads` to the API; in production the API serves the built storefront from the same address.
+- The **API** keeps everything in MongoDB Atlas: catalogue, bags, orders, accounts, try-on looks.
+  Sessions are an HTTP-only JWT cookie. Prices, stock and payment amounts are always worked out on
+  the server.
+- **Photo try-ons** run as background jobs. The API reserves a credit, sends the photo to the AI
+  engine (Hugging Face Spaces, FASHN or Replicate), saves the result under `uploads/`, and gives
+  the credit back if anything fails. The browser polls the job for progress.
+- The **live camera** try-on runs entirely in the browser (MediaPipe pose tracking), so it costs
+  nothing and sends no video to the server.
+- **Payments** go through Razorpay: the API opens the Razorpay order and only trusts a payment
+  after checking its signature. **Email** (codes and order updates) goes through any SMTP service.
+
+| Part | Built with |
+| --- | --- |
+| Storefront | React 19, React Router, Vite, Tailwind CSS v4, i18next (English, Hindi), MediaPipe, lucide icons |
+| API | Node.js 20, Express 5, TypeScript, Mongoose 8, Zod, sharp, pdfkit, Nodemailer, @gradio/client |
+| Data and services | MongoDB Atlas, Razorpay, Hugging Face Spaces (or FASHN / Replicate), any SMTP service |
+| Tests | Vitest, Supertest and an in-memory MongoDB for the API; Node's test runner for the client |
+
 ## Demo logins
 
 `npm run seed` creates these accounts (and refreshes their passwords if they already exist):
@@ -68,6 +99,31 @@ Your existing settings are kept:
 
 None of these are committed to git. `server/.env.example` and `client/.env.example` list every
 setting with comments. If you start on a new machine, copy them to `.env` and fill them in.
+
+When the API starts it prints one line saying what is switched on, without printing any key:
+
+```
+[setup] Email codes: SMTP (smtp.gmail.com:587) | Razorpay: test keys + webhook | Try-on: huggingface (HF token set)
+```
+
+| Setting (`server/.env`) | Needed? | What it does |
+| --- | --- | --- |
+| `MONGODB_URI`, `MONGODB_DB_NAME` | Yes | Atlas connection string and database name (`taana`) |
+| `JWT_SECRET` | Yes | Signs session cookies; 48+ random characters |
+| `JWT_EXPIRES_IN`, `COOKIE_SAMESITE` | No | Session length (`7d`); `none` when storefront and API are on different domains |
+| `PORT`, `NODE_ENV`, `CLIENT_URL` | No | API port (5000), `production` when live, the storefront's address |
+| `DNS_SERVERS` | No | DNS for `mongodb+srv` lookups (default 8.8.8.8, 1.1.1.1) |
+| `HF_TOKEN`, `HF_SPACE`, `HF_BACKUP_SPACES` | No | Free Hugging Face try-on: your token, the main Space, backup Spaces |
+| `FASHN_API_KEY` | No | Paid FASHN try-on |
+| `REPLICATE_API_TOKEN`, `REPLICATE_MODEL_VERSION` | No | Paid Replicate try-on |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | For online payments | Razorpay keys (`rzp_test_` while testing) |
+| `RAZORPAY_WEBHOOK_SECRET` | Recommended | Confirms payments when the shopper closes the tab |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | For real email | Sign-up and reset codes, order emails |
+| `SELLER_ADDRESS`, `SELLER_STATE`, `SELLER_GSTIN` | For invoices | Printed on GST invoices; the address's PIN code sets delivery dates |
+| `UPLOAD_DIR` | No | Where photos and results are stored (default `server/uploads`) |
+| `TRYON_PROVIDER`, `TRYON_API_KEY` | No | Old single-key setup, still read |
+
+`client/.env` has one setting, `VITE_API_URL` (`/api` unless the API is on another domain).
 
 ## Run it in VS Code
 
@@ -197,6 +253,11 @@ their pricing before you enable one.
 in `server/.env` to send real emails. Without them, development prints each code in the API
 console. Accounts that existed before email codes were added count as confirmed.
 
+**Order emails.** With SMTP set, shoppers get a plain-text email when an order is placed (online
+orders once the payment is verified), at each status change from the admin panel, and when it is
+cancelled. Each one lists the items, the total, the expected date and a tracking link. Without
+SMTP, development logs one line per email instead. A failed email never fails the order.
+
 **Razorpay.** Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (use the `rzp_test_` keys from the
 Razorpay dashboard while testing). Then:
 
@@ -278,7 +339,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 47 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 51 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm test` | Photo framing checks (Node's built-in test runner) |
@@ -299,6 +360,8 @@ Open http://localhost:5000. For a real deployment:
   It resets within a day; a Hugging Face Pro token, FASHN or Replicate avoids the limit.
 - **"The AI servers are busy" or "starting up":** the public Spaces are queued or asleep. Retry
   after a minute; the API log lines starting with `[tryon]` say which Space failed and why.
+- **A product photo is missing:** the shop shows a plain Taana placeholder in its place. Fix the
+  photo's URL in the admin panel.
 - **Body tracking does not load:** the studio loads MediaPipe from `/vendor/mediapipe` and falls
   back to the jsDelivr CDN. Run `npm install` in `client/` again to restore the local copy.
 

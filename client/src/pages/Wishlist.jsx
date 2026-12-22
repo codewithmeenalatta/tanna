@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import ProductCard from '../components/ProductCard';
-import { EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui';
+import { CardsSkeleton, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useApi, useTitle } from '../lib/useApi';
 
@@ -32,7 +32,7 @@ export default function Wishlist() {
       ) : error ? (
         <ErrorState message={error} onRetry={reload} />
       ) : loading && !data ? (
-        <Spinner />
+        <CardsSkeleton className="grid-cols-2 md:grid-cols-4" count={4} />
       ) : items.length === 0 ? (
         <EmptyState
           title={t('wishlist.emptyTitle')}

@@ -20,11 +20,14 @@ import { ensureUploadDirs, savePng } from '../services/storage';
 import { TryOnFailure } from '../services/tryon/failures';
 import { HuggingFaceProvider } from '../services/tryon/providers';
 
-// Emailed codes are caught here instead of being sent.
-const mail = vi.hoisted(() => ({ codes: new Map<string, string>() }));
+// Emailed codes and order emails are caught here instead of being sent.
+const mail = vi.hoisted(() => ({ codes: new Map<string, string>(), orders: [] as string[] }));
 vi.mock('../services/mailer', () => ({
   sendOtpEmail: vi.fn(async (to: string, code: string) => {
     mail.codes.set(to, code);
+  }),
+  sendOrderEmail: vi.fn(async (order: { number: string; status: string }) => {
+    mail.orders.push(`${order.number} ${order.status}`);
   }),
 }));
 
@@ -270,6 +273,13 @@ describe('catalog', () => {
 });
 
 describe('bag, checkout and orders', () => {
+  it('estimates delivery from the PIN code and refuses a malformed one', async () => {
+    const days = async (pin: string) => (await request(app).get(`/api/delivery/${pin}`)).body.data?.days;
+    expect([await days('400070'), await days('411001'), await days('110001')]).toEqual([3, 4, 6]);
+    expect((await request(app).get('/api/delivery/012345')).status).toBe(400);
+    expect((await request(app).get('/api/delivery/40007')).status).toBe(400);
+  });
+
   it('adds, merges, updates and removes bag items with live prices', async () => {
     const agent = await signIn('aanya@example.test', 'Shopping2026');
     const saree = await Dress.findOne({ slug: 'test-saree' });
@@ -314,6 +324,9 @@ describe('bag, checkout and orders', () => {
     expect(cancelled.body.data.status).toBe('cancelled');
     expect(cancelled.body.data.payment.status).toBe('refunded');
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(2);
+    // One email when placed, one for the cancel that won; Pune is in the warehouse's postal zone (4 days).
+    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} ${res.body.data.status}`, `${number} cancelled`]);
+    expect(Math.round((Date.parse(res.body.data.expectedBy) - Date.parse(res.body.data.createdAt)) / 86_400_000)).toBe(4);
   });
 
   it('refuses to oversell the last piece', async () => {

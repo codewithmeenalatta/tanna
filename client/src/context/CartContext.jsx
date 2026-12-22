@@ -70,6 +70,8 @@ export function CartProvider({ children }) {
   const [cart, setCart] = useState(EMPTY);
   const [guestItems, setGuestItems] = useState(readGuest);
   const [busy, setBusy] = useState(false);
+  // False until the bag for the current visitor has loaded, so the page never flashes "empty".
+  const [ready, setReady] = useState(false);
   const mergedFor = useRef(null);
 
   // Load the account bag on sign-in, moving anything from the guest bag into it once.
@@ -78,10 +80,12 @@ export function CartProvider({ children }) {
     if (!user) {
       mergedFor.current = null;
       setCart(guestView(guestItems));
+      setReady(true);
       return;
     }
     if (mergedFor.current === user.id) return;
     mergedFor.current = user.id;
+    setReady(false);
     (async () => {
       try {
         const pending = readGuest();
@@ -96,6 +100,7 @@ export function CartProvider({ children }) {
       } catch {
         setCart(EMPTY);
       }
+      setReady(true);
     })();
     // guestItems intentionally excluded: merging happens once per sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -166,7 +171,7 @@ export function CartProvider({ children }) {
     if (user) setCart(await get('/cart'));
   }, [user]);
 
-  const value = useMemo(() => ({ cart, add, update, remove, refresh, busy }), [cart, add, update, remove, refresh, busy]);
+  const value = useMemo(() => ({ cart, add, update, remove, refresh, busy, ready }), [cart, add, update, remove, refresh, busy, ready]);
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 

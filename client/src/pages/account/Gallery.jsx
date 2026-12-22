@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { Download, Heart, Trash2 } from 'lucide-react';
-import { EmptyState, ErrorState, Spinner } from '../../components/ui';
+import { Download, Heart, Share2, Trash2 } from 'lucide-react';
+import { CardsSkeleton, EmptyState, ErrorState } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { assetUrl, del, errorMessage, patch } from '../../lib/api';
+import { downloadImage, needsWatermark, shareImage } from '../../lib/download';
 import { formatDate } from '../../lib/format';
 import { useApi, useTitle } from '../../lib/useApi';
 
@@ -17,11 +19,25 @@ const FILTERS = [
 export default function Gallery() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const { user } = useAuth();
   const [mode, setMode] = useState('');
   useTitle(t('gallery.title'));
   const { data, error, loading, reload, setData } = useApi('/tryon/looks', { saved: 'true', limit: 60, mode: mode || undefined });
 
   const updateLook = (id, changes) => setData((d) => ({ ...d, items: d.items.map((l) => (l._id === id ? { ...l, ...changes } : l)) }));
+
+  // Same rules as the studio: free-plan downloads and shares carry the watermark.
+  const fileOf = (look) => ({ url: assetUrl(look.resultImageUrl), filename: `taana-${look.dress?.slug ?? 'look'}.jpg`, watermark: needsWatermark(user) });
+  const download = (look) => {
+    const { url, filename, watermark } = fileOf(look);
+    downloadImage(url, filename, { watermark }).catch(() => toast.error(t('gallery.downloadFailed')));
+  };
+  const share = async (look) => {
+    const { url, filename, watermark } = fileOf(look);
+    const name = look.dress?.name ?? 'Taana';
+    const page = look.dress ? `${window.location.origin}/product/${look.dress.slug}` : window.location.origin;
+    if ((await shareImage(url, { filename, title: name, text: name, url: page, watermark })) === 'copied') toast.success(t('studio.photo.linkCopied'));
+  };
 
   const toggleFavourite = async (look) => {
     updateLook(look._id, { isFavorite: !look.isFavorite });
@@ -69,7 +85,7 @@ export default function Gallery() {
       {error ? (
         <ErrorState message={error} onRetry={reload} />
       ) : loading && !data ? (
-        <Spinner />
+        <CardsSkeleton />
       ) : items.length === 0 ? (
         <EmptyState
           title={t('gallery.emptyTitle')}
@@ -105,15 +121,24 @@ export default function Gallery() {
                 ) : null}
                 <p className="text-sm text-taupe">{formatDate(look.createdAt, i18n.language)}</p>
                 <div className="mt-1 flex gap-1">
-                  <a
-                    href={assetUrl(look.resultImageUrl)}
-                    download={`taana-${look.dress?.slug ?? 'look'}.jpg`}
+                  <button
+                    type="button"
+                    onClick={() => download(look)}
                     className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
                     aria-label={t('gallery.download')}
                     title={t('gallery.download')}
                   >
                     <Download className="size-[18px]" aria-hidden />
-                  </a>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => share(look)}
+                    className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
+                    aria-label={t('gallery.share')}
+                    title={t('gallery.share')}
+                  >
+                    <Share2 className="size-[18px]" aria-hidden />
+                  </button>
                   <button
                     type="button"
                     onClick={() => remove(look)}

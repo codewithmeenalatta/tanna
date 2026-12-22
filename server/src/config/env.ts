@@ -193,3 +193,26 @@ export const env = {
 } as const;
 
 export type Env = typeof env;
+
+/** One start-up line saying which integrations are on. Names hosts and modes only, never keys. */
+export function setupSummary(engine: string): string {
+  const email = env.smtp.host
+    ? `SMTP (${env.smtp.host}:${env.smtp.port})`
+    : env.isProduction
+      ? 'OFF, set SMTP_HOST'
+      : 'console (codes are printed here)';
+  const { keyId, keySecret, webhookSecret } = env.payments;
+  const razorpay =
+    keyId && keySecret
+      ? `${keyId.startsWith('rzp_live_') ? 'live' : 'test'} keys${webhookSecret ? ' + webhook' : ', no webhook secret'}`
+      : env.isProduction
+        ? 'OFF, cash on delivery only'
+        : 'not set (UPI/card simulated)';
+  const tryOn =
+    engine === 'fashn' || engine === 'replicate'
+      ? `${engine} (paid key)`
+      : engine === 'huggingface'
+        ? `huggingface (${env.tryOn.hfToken ? 'HF token set' : 'no HF token, shared free quota'})`
+        : `${engine} (no AI key)`;
+  return `[setup] Email codes: ${email} | Razorpay: ${razorpay} | Try-on: ${tryOn}`;
+}

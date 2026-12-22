@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { DRESS_TYPES } from '../config/catalog';
 import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from '../services/catalog/classify';
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
+import { setupSummary } from '../config/env';
 import { gstBreakup, gstRate } from '../services/invoice';
+import { orderEmail } from '../services/mailer';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
 import { cropPersonForAi } from '../services/tryon/engine';
@@ -59,6 +61,37 @@ describe('GST invoices', () => {
       { rate: 18, taxable: 363559 + 8390, tax: 65441 + 1510 },
     ]);
     expect(gstBreakup({ ...order, address: address('Karnataka') }, 'Maharashtra').intraState).toBe(false);
+  });
+});
+
+describe('order emails and setup line', () => {
+  const order = {
+    number: 'TA261222-12345',
+    status: 'shipped' as const,
+    items: [{ name: 'Chandni Ivory Lehenga', size: 'M', qty: 2, unitPrice: 4290 }],
+    total: 8679,
+    expectedBy: new Date('2026-12-27T06:00:00Z'),
+  } as unknown as Parameters<typeof orderEmail>[0];
+
+  it('names the order, the items, the total and the tracking link', () => {
+    const { subject, text } = orderEmail(order, 'Ananya Rao');
+    expect(subject).toBe('Order TA261222-12345 has shipped');
+    expect(text).toMatch(/^Hi Ananya,/);
+    expect(text).toContain('Chandni Ivory Lehenga, size M, qty 2: Rs. 8,580');
+    expect(text).toContain('Total: Rs. 8,679');
+    expect(text).toContain('Expected by 27 December.');
+    expect(text).toContain('/account/orders/TA261222-12345');
+    expect(text).not.toMatch(/\n\n\n/);
+  });
+
+  it('drops the delivery date once the order is delivered or cancelled', () => {
+    expect(orderEmail({ ...order, status: 'cancelled' }, 'A').text).not.toContain('Expected by');
+  });
+
+  it('describes the setup without printing any key', () => {
+    const line = setupSummary('huggingface');
+    expect(line).toMatch(/^\[setup\] Email codes: .+ \| Razorpay: .+ \| Try-on: huggingface/);
+    expect(line).not.toMatch(/rzp_|hf_[A-Za-z0-9]{6}/);
   });
 });
 

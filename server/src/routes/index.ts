@@ -50,6 +50,7 @@ api.patch('/tryon/looks/:id', requireAuth, validateBody(s.lookUpdateSchema), try
 api.delete('/tryon/looks/:id', requireAuth, tryon.deleteLook);
 
 /* Cart */
+api.get('/delivery/:pincode', cart.deliveryEstimate);
 api.get('/cart', requireAuth, cart.getCart);
 api.post('/cart/items', requireAuth, validateBody(s.cartAddSchema), cart.addToCart);
 api.patch('/cart/items/:itemId', requireAuth, validateBody(s.cartUpdateSchema), cart.updateCartItem);

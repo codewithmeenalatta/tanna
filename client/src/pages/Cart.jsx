@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { SIZES } from '../components/SizeFinder';
-import { EmptyState, PageHeader } from '../components/ui';
+import { EmptyState, PageHeader, RowsSkeleton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
@@ -160,7 +160,7 @@ function CartLine({ line }) {
 
 export default function Cart() {
   const { t } = useTranslation();
-  const { cart } = useCart();
+  const { cart, ready } = useCart();
   const { user } = useAuth();
   useTitle(t('cart.title'));
   const blocked = cart.items.some((l) => !l.available || l.stock < l.qty);
@@ -168,7 +168,9 @@ export default function Cart() {
   return (
     <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
       <PageHeader title={t('cart.title')} intro={cart.count ? t('cart.count', { count: cart.count }) : undefined} />
-      {cart.items.length === 0 ? (
+      {!ready ? (
+        <RowsSkeleton count={2} />
+      ) : cart.items.length === 0 ? (
         <EmptyState
           title={t('cart.emptyTitle')}
           body={t('cart.emptyBody')}

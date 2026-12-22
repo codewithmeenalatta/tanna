@@ -5,6 +5,7 @@ import { Order, type OrderDocument } from '../models/Order';
 import { User } from '../models/User';
 import { ApiError } from '../utils/ApiError';
 import { startPlan } from './credits';
+import { sendOrderEmail } from './mailer';
 
 /** What the browser needs to open Razorpay Checkout. */
 export interface CheckoutInfo {
@@ -81,8 +82,10 @@ export async function settlePayment(gatewayOrderId: string, gatewayPaymentId: st
       $set: { status: 'confirmed', 'payment.status': 'paid', 'payment.reference': gatewayPaymentId },
       $push: { timeline: { status: 'confirmed', at: new Date(), note: 'Online payment verified.' } },
     },
+    { new: true },
   );
-  if (!confirmed) {
+  if (confirmed) void sendOrderEmail(confirmed);
+  else {
     console.warn(`[payments] ${gatewayPaymentId} was paid for an order that no longer waits for payment (${String(payment.order)}). Refund it from the Razorpay dashboard.`);
   }
   return payment;

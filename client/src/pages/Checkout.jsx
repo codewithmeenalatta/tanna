@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { Banknote, CreditCard, Smartphone } from 'lucide-react';
 import AddressForm, { AddressText } from '../components/AddressForm';
-import { EmptyState, PageHeader } from '../components/ui';
+import { EmptyState, PageHeader, RowsSkeleton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
@@ -22,7 +22,7 @@ const METHODS = [
 export default function Checkout() {
   const { t } = useTranslation();
   const { user, refresh } = useAuth();
-  const { cart, refresh: refreshCart } = useCart();
+  const { cart, ready, refresh: refreshCart } = useCart();
   const toast = useToast();
   const navigate = useNavigate();
   useTitle(t('checkout.title'));
@@ -43,6 +43,13 @@ export default function Checkout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (!ready) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+        <RowsSkeleton count={2} />
+      </div>
+    );
+  }
   if (cart.items.length === 0) {
     return (
       <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">

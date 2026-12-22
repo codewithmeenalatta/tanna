@@ -26,6 +26,16 @@ export default defineConfig({
       HF_SPACE: 'yisol/IDM-VTON',
       HF_BACKUP_SPACES: 'jallenjia/Change-Clothes-AI,franciszzj/Leffa,levihsu/OOTDiffusion',
       UPLOAD_DIR: path.join(os.tmpdir(), 'taana-test-uploads'),
+      // The same for payments, email and the seller: tests never charge, email or depend on real details.
+      RAZORPAY_KEY_ID: '',
+      RAZORPAY_KEY_SECRET: '',
+      RAZORPAY_WEBHOOK_SECRET: '',
+      SMTP_HOST: '',
+      SMTP_USER: '',
+      SMTP_PASS: '',
+      SELLER_ADDRESS: '',
+      SELLER_STATE: '',
+      SELLER_GSTIN: '',
     },
   },
 });

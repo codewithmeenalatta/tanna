@@ -4,11 +4,12 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { Camera, ImageUp, Ruler, Truck } from 'lucide-react';
 import ProductCard, { WishlistButton } from '../components/ProductCard';
 import SizeFinder, { SIZES } from '../components/SizeFinder';
-import { EmptyState, ErrorState, Price, Rating, Spinner } from '../components/ui';
+import { EmptyState, ErrorState, Price, Rating, Skeleton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
-import { assetUrl, errorMessage } from '../lib/api';
+import { assetUrl, errorMessage, get } from '../lib/api';
+import { formatDate } from '../lib/format';
 import { useApi, useTitle } from '../lib/useApi';
 
 function Gallery({ images, name }) {
@@ -41,6 +42,95 @@ function Gallery({ images, name }) {
   );
 }
 
+/** "Delivery by <date>" for a PIN code; the last code checked is remembered on this device. */
+function DeliveryCheck() {
+  const { t, i18n } = useTranslation();
+  const [pincode, setPincode] = useState(() => localStorage.getItem('taana_pincode') ?? '');
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+
+  const check = async (e) => {
+    e.preventDefault();
+    if (!/^[1-9]\d{5}$/.test(pincode)) {
+      setError(t('product.pincodeInvalid'));
+      return;
+    }
+    setChecking(true);
+    setError('');
+    try {
+      setResult(await get(`/delivery/${pincode}`));
+      localStorage.setItem('taana_pincode', pincode);
+    } catch (err) {
+      setResult(null);
+      setError(errorMessage(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <form onSubmit={check} noValidate className="mt-3">
+      <label htmlFor="pincode" className="text-sm text-taupe">
+        {t('product.pincode')}
+      </label>
+      <div className="mt-1.5 flex max-w-xs gap-2">
+        <input
+          id="pincode"
+          inputMode="numeric"
+          autoComplete="postal-code"
+          maxLength={6}
+          value={pincode}
+          onChange={(e) => {
+            setPincode(e.target.value.replace(/\D/g, ''));
+            setResult(null);
+            setError('');
+          }}
+          aria-invalid={Boolean(error)}
+          aria-describedby="pincode-result"
+          className="field min-h-11 flex-1"
+        />
+        <button type="submit" className="btn btn-outline min-h-11" disabled={checking}>
+          {t('product.check')}
+        </button>
+      </div>
+      <p id="pincode-result" className="mt-2 min-h-5 text-sm" aria-live="polite">
+        {error ? (
+          <span className="text-sindoor">{error}</span>
+        ) : result ? (
+          <span className="text-jade">
+            {t('product.deliveryBy', { date: formatDate(result.by, i18n.language, { weekday: 'short', day: 'numeric', month: 'short' }), pincode: result.pincode })}
+          </span>
+        ) : null}
+      </p>
+    </form>
+  );
+}
+
+function ProductSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+      <span className="sr-only">{t('common.loading')}</span>
+      <Skeleton className="h-4 w-48 rounded" />
+      <div className="mt-6 grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
+        <Skeleton className="arch aspect-[4/5]" />
+        <div className="lg:pt-4">
+          <Skeleton className="h-9 w-3/4 rounded" />
+          <Skeleton className="mt-3 h-4 w-1/3 rounded" />
+          <Skeleton className="mt-8 h-7 w-1/4 rounded" />
+          <div className="mt-10 grid grid-cols-6 gap-2">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-12 rounded-lg" />
+            ))}
+          </div>
+          <Skeleton className="mt-4 h-12 rounded-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Product() {
   const { slug } = useParams();
   const { t } = useTranslation();
@@ -67,7 +157,7 @@ export default function Product() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dress?._id, user?.measurements?.suggestedSize]);
 
-  if (loading && !dress) return <Spinner className="min-h-[60vh]" />;
+  if (loading && !dress) return <ProductSkeleton />;
   if (error) {
     return error.includes('collection') ? (
       <EmptyState
@@ -86,6 +176,7 @@ export default function Product() {
 
   const stockOf = (s) => dress.sizes.find((x) => x.size === s)?.stock ?? 0;
   const selectedStock = size ? stockOf(size) : null;
+  const soldOut = SIZES.every((s) => stockOf(s) === 0);
 
   const onAdd = async () => {
     if (!size) {
@@ -181,6 +272,9 @@ export default function Product() {
                     }`}
                   >
                     {s}
+                    {stock > 0 && stock <= 3 ? (
+                      <span className={`block text-xs leading-tight ${size === s ? 'text-ivory/80' : 'text-sindoor'}`}>{t('product.sizeLeft', { count: stock })}</span>
+                    ) : null}
                     {usual && !out ? <span className="absolute -top-1.5 right-1 size-2.5 rounded-full bg-jade ring-2 ring-paper" aria-hidden /> : null}
                   </button>
                 );
@@ -201,8 +295,8 @@ export default function Product() {
           </div>
 
           <div className="mt-4 flex gap-3">
-            <button type="button" className="btn btn-primary flex-1" onClick={onAdd} disabled={adding}>
-              {adding ? t('product.adding') : t('product.addToBag')}
+            <button type="button" className="btn btn-primary flex-1" onClick={onAdd} disabled={adding || soldOut}>
+              {soldOut ? t('shop.soldOut') : adding ? t('product.adding') : t('product.addToBag')}
             </button>
             <WishlistButton dressId={dress._id} withLabel className="btn btn-outline min-w-32" />
           </div>
@@ -242,6 +336,7 @@ export default function Product() {
             <div>
               <p className="font-medium">{t('product.delivery')}</p>
               <p className="text-taupe">{t('product.deliveryBody')}</p>
+              <DeliveryCheck />
             </div>
           </div>
         </div>

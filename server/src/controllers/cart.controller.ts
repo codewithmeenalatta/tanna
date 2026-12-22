@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import type { z } from 'zod';
 import { FREE_SHIPPING_FROM, SHIPPING_FEE, type Size } from '../config/catalog';
+import { env } from '../config/env';
 import { currentUser } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { Cart, type CartDocument } from '../models/misc';
@@ -10,6 +11,24 @@ import { ok } from '../utils/respond';
 import type { cartAddSchema, cartMergeSchema, cartUpdateSchema } from '../validators/schemas';
 
 const MAX_LINES = 30;
+const DAY_MS = 86_400_000;
+// The warehouse PIN code is read from SELLER_ADDRESS; Mumbai when it has none.
+const SHIP_FROM = env.seller.address.match(/\b[1-9]\d{5}\b/)?.[0] ?? '400001';
+
+/**
+ * Days from order to doorstep: 3 in the warehouse's own district, 4 in its postal zone, 6 elsewhere.
+ * shortcut: a postal-zone guess, not courier data; switch to the courier's serviceability API once shipping is live.
+ */
+export function deliveryDays(pincode: string): number {
+  return pincode.slice(0, 3) === SHIP_FROM.slice(0, 3) ? 3 : pincode[0] === SHIP_FROM[0] ? 4 : 6;
+}
+
+export function deliveryEstimate(req: Request, res: Response) {
+  const pincode = String(req.params.pincode);
+  if (!/^[1-9]\d{5}$/.test(pincode)) throw ApiError.badRequest('Enter a valid 6-digit PIN code.');
+  const days = deliveryDays(pincode);
+  return ok(res, { pincode, days, by: new Date(Date.now() + days * DAY_MS), freeShippingFrom: FREE_SHIPPING_FROM });
+}
 
 export function shippingFor(subtotal: number): number {
   return subtotal === 0 || subtotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING_FEE;

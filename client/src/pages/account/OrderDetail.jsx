@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, CircleCheck, FileDown } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Copy, FileDown } from 'lucide-react';
 import { AddressText } from '../../components/AddressForm';
-import { ErrorState, Spinner } from '../../components/ui';
+import { ErrorState, RowsSkeleton } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiUrl, assetUrl, errorMessage, post } from '../../lib/api';
@@ -68,7 +68,7 @@ export default function OrderDetail() {
   const [busy, setBusy] = useState(false);
   useTitle(t('orders.number', { number }));
 
-  if (loading && !order) return <Spinner />;
+  if (loading && !order) return <RowsSkeleton count={2} />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
   const cancel = async () => {
@@ -133,7 +133,23 @@ export default function OrderDetail() {
 
       <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl">{t('orders.number', { number: order.number })}</h1>
+          <div className="flex items-center gap-1">
+            <h1 className="font-display text-3xl">{t('orders.number', { number: order.number })}</h1>
+            <button
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(order.number).then(
+                  () => toast.success(t('toast.orderCopied', { number: order.number })),
+                  () => toast.error(t('toast.copyFailed')),
+                )
+              }
+              className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sand hover:text-ink"
+              aria-label={t('orders.copyNumber')}
+              title={t('orders.copyNumber')}
+            >
+              <Copy className="size-[18px]" aria-hidden />
+            </button>
+          </div>
           <p className="mt-1 text-taupe">{t('orders.placedOn', { date: formatDate(order.createdAt, i18n.language) })}</p>
         </div>
         <StatusBadge status={order.status} />

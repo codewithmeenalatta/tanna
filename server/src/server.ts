@@ -1,6 +1,6 @@
 import { createApp } from './app';
 import { connectDatabase, disconnectDatabase } from './config/db';
-import { env } from './config/env';
+import { env, setupSummary } from './config/env';
 import { expireUnpaidOrders } from './controllers/order.controller';
 import { Dress } from './models/Dress';
 import { User } from './models/User';
@@ -31,6 +31,7 @@ async function main(): Promise<void> {
 
   const settings = await getEngineSettings();
   const engine = effectiveEngine(settings.mode);
+  console.log(setupSummary(engine));
   console.log(`[tryon] Engine mode "${settings.mode}" -> photo try-ons use ${engine}${engine === 'huggingface' ? ` (Spaces: ${spaceChain().join(' > ')})` : ''}`);
   const recovered = await recoverStaleLooks();
   if (recovered > 0) console.log(`[tryon] Closed ${recovered} unfinished render(s) from a previous run and returned the credits.`);

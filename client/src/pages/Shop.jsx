@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { SlidersHorizontal, X } from 'lucide-react';
 import ProductCard from '../components/ProductCard';
 import { SIZES } from '../components/SizeFinder';
-import { EmptyState, ErrorState, Modal } from '../components/ui';
+import { CardsSkeleton, EmptyState, ErrorState, Modal } from '../components/ui';
 import { formatINR } from '../lib/format';
 import { useApi, useTitle } from '../lib/useApi';
 
@@ -297,11 +297,7 @@ export default function Shop() {
           {list.error ? (
             <ErrorState message={list.error} onRetry={list.reload} />
           ) : !data ? (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3">
-              {Array.from({ length: 9 }, (_, i) => (
-                <div key={i} className="aspect-[3/4] animate-pulse rounded-t-[999px] bg-sand" />
-              ))}
-            </div>
+            <CardsSkeleton count={9} />
           ) : data.items.length === 0 ? (
             <EmptyState
               title={t('shop.emptyTitle')}

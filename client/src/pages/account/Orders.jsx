@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { EmptyState, ErrorState, Spinner } from '../../components/ui';
+import { EmptyState, ErrorState, RowsSkeleton } from '../../components/ui';
 import { assetUrl } from '../../lib/api';
 import { formatDate, formatINR } from '../../lib/format';
 import { useApi, useTitle } from '../../lib/useApi';
@@ -25,7 +25,7 @@ export default function Orders() {
   useTitle(t('orders.title'));
   const { data, error, loading, reload } = useApi('/orders');
 
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <RowsSkeleton />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
   return (

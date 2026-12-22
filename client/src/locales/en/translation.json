@@ -213,7 +213,12 @@
     "lowStock": "Only {{count}} left in {{size}}",
     "outOfStock": "{{size}} is sold out",
     "yourSize": "Your size",
-    "photos": "Photo {{index}} of {{total}}"
+    "photos": "Photo {{index}} of {{total}}",
+    "pincode": "Check the delivery date for your PIN code",
+    "check": "Check",
+    "pincodeInvalid": "Enter a 6-digit PIN code, like 400001.",
+    "deliveryBy": "Delivery by {{date}} to {{pincode}}",
+    "sizeLeft": "{{count}} left"
   },
   "sizeFinder": {
     "title": "Find my size",
@@ -449,7 +454,8 @@
       "paid": "Paid",
       "refunded": "Refunded"
     },
-    "invoice": "Download GST invoice (PDF)"
+    "invoice": "Download GST invoice (PDF)",
+    "copyNumber": "Copy order number"
   },
   "gallery": {
     "title": "Try-on gallery",
@@ -472,7 +478,9 @@
       "smartfit": "Smart Pose-Fit",
       "camera": "Live camera"
     },
-    "deletePhoto": "Delete my photo and try-on"
+    "deletePhoto": "Delete my photo and try-on",
+    "share": "Share",
+    "downloadFailed": "The download didn't work. Try again."
   },
   "plans": {
     "title": "Plans for every wardrobe",
@@ -579,7 +587,9 @@
     "orderCancelled": "Order cancelled.",
     "planChanged": "You are on {{name}} now.",
     "planCancelled": "{{name}} is cancelled. It stays active until {{date}}.",
-    "lookDeleted": "Look deleted."
+    "lookDeleted": "Look deleted.",
+    "orderCopied": "Order number {{number}} copied",
+    "copyFailed": "Couldn't copy. Select the number and copy it yourself."
   },
   "studio": {
     "title": "Try-on studio",
@@ -1011,5 +1021,11 @@
       "mainSpace": "Main",
       "spacesHint": "IDM-VTON drapes tops and jackets. Full-length outfits start with the first Space that has a dress mode. Change the list with HF_SPACE and HF_BACKUP_SPACES in server/.env."
     }
+  },
+  "crash": {
+    "title": "Something on this page broke",
+    "body": "Your bag and account are safe. Reload the page, or go back to the home page.",
+    "reload": "Reload page",
+    "home": "Go to the home page"
   }
 }
