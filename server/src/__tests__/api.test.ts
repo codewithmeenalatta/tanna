@@ -224,6 +224,25 @@ describe('health and auth', () => {
     expect((await agent.get('/api/auth/me')).body.data).toBeNull();
   });
 
+  it('refuses writes from other websites when the session cookie is SameSite=None', async () => {
+    const cookie = env.cookie as { sameSite: string };
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    cookie.sameSite = 'none';
+    try {
+      const forged = await agent.post('/api/auth/logout').set('Origin', 'https://evil.example');
+      expect(forged.status).toBe(403);
+      expect((await agent.get('/api/auth/me').set('Origin', 'https://evil.example')).body.data.name).toBe('Aanya'); // reads are left to CORS
+      // The storefront in CLIENT_URL, the API's own pages, and callers without an Origin (webhooks) still work.
+      expect((await agent.post('/api/auth/logout').set('Origin', 'http://localhost:5173')).status).toBe(200);
+      await agent.post('/api/auth/login').send({ email: 'aanya@example.test', password: 'Shopping2026' }).expect(200);
+      expect((await agent.post('/api/auth/logout').set('Host', 'api.example').set('Origin', 'http://api.example')).status).toBe(200);
+      await agent.post('/api/auth/login').send({ email: 'aanya@example.test', password: 'Shopping2026' }).expect(200);
+      expect((await agent.post('/api/auth/logout')).status).toBe(200);
+    } finally {
+      cookie.sameSite = 'lax';
+    }
+  });
+
   it('signs out other devices when the password changes', async () => {
     const laptop = await signIn('aanya@example.test', 'Shopping2026');
     const phone = await signIn('aanya@example.test', 'Shopping2026');

@@ -6,6 +6,7 @@ import express, { type Express, type Request } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { errorHandler, notFound } from './middlewares/errorHandler';
+import { ApiError } from './utils/ApiError';
 import { api } from './routes';
 
 export function createApp(): Express {
@@ -43,6 +44,15 @@ export function createApp(): Express {
       credentials: true,
     }),
   );
+  // With SameSite=None the session cookie rides along on requests from any website, and CORS only
+  // hides the response. So refuse writes sent by pages other than the storefront or this API.
+  // Requests without an Origin header (Razorpay's webhook, curl) are not from a browser page.
+  app.use((req, _res, next) => {
+    const origin = req.get('origin');
+    if (env.cookie.sameSite !== 'none' || !origin || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    if (env.clientOrigins.includes(origin) || origin === `${req.protocol}://${req.get('host')}`) return next();
+    next(ApiError.forbidden('This request came from another website, so it was refused.'));
+  });
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => void ((req as Request).rawBody = buf) }));
 

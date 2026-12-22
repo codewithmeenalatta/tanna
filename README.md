@@ -231,12 +231,12 @@ cd server; npm test
 GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the server's typecheck, build and tests and
 the client's tests and build on every push and pull request to `main`, with no secrets.
 
-60 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
+61 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
 providers stubbed so no real key is ever used:
 
-- **API (33):** auth and email codes, password-change sign-out, verified-only routes, catalogue
-  and bag, checkout pricing from the catalogue only, idempotent retries, the last
-  piece sold once, cash on delivery codes (expiry, attempts, resend wait), Razorpay signatures
+- **API (34):** auth and email codes, password-change sign-out, cross-site write refusal,
+  verified-only routes, catalogue and bag, checkout pricing from the catalogue only, idempotent
+  retries, the last piece sold once, cash on delivery codes (expiry, attempts, resend wait), Razorpay signatures
   (valid, forged, wrong payment) and webhooks, invoices, the tracking timeline with exact times and
   places, admin analytics (admin-only, revenue without cancelled orders, IST daily series) and the
   CSV export, health check, background AI try-ons (failure reasons, credit refunds, half-photo
@@ -260,6 +260,8 @@ Vercel for the storefront and Render for the API.
 - **Vercel** (Root Directory `client`): set `VITE_API_URL=https://your-api.onrender.com/api`.
   `client/vercel.json` sends every path to `index.html`, so a refresh on `/studio` works.
 - **Split domains:** set `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address.
+  The session cookie then travels with cross-site requests, so the API refuses any write whose
+  `Origin` is not in `CLIENT_URL`.
   Safari blocks cross-site cookies, so on iPhones and Macs sign-in only lasts when storefront and
   API share a site (for example `taana.in` and `api.taana.in`).
 - **Atlas:** add the server's outbound IP addresses to **Network Access**.
@@ -332,7 +334,7 @@ or `images`). Imports arrive as drafts until published.
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | The 60 API and unit tests |
+| `server/` | `npm test` | The 61 API and unit tests |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts (`-- --photos` downloads photos again) |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview |
