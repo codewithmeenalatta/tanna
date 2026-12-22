@@ -280,7 +280,7 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
     return (
       <div>
         {fileInput}
-        <BeforeAfter before={assetUrl(look.personImageUrl) || photo.url} after={resultUrl} alt={`${t('studio.photo.result')}: ${lookDress?.name ?? ''}`} />
+        <BeforeAfter key={resultUrl} before={assetUrl(look.personImageUrl) || photo.url} after={resultUrl} alt={`${t('studio.photo.result')}: ${lookDress?.name ?? ''}`} />
         <p className="mt-3 text-sm text-taupe">
           {model ? t('studio.ai.madeWith', { model }) : t('studio.ai.madeWithSmartFit')}
           {look.usedFallback ? ` ${t('studio.ai.backupUsed')}` : ''}

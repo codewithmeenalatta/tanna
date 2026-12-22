@@ -606,6 +606,8 @@
       "before": "Before",
       "after": "After",
       "compareLabel": "Drag to compare before and after",
+      "compare": "Compare with my photo",
+      "showResult": "Show the result only",
       "result": "Your try-on",
       "saveLook": "Save look",
       "saved": "Saved",

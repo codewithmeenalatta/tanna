@@ -11,7 +11,8 @@ the webcam or on an uploaded photo. It comes with a shopper account area and an 
     try-on.
   - Photo try-on: your photo beside the real product photo, then a realistic AI render (IDM-VTON
     and other models on Hugging Face, FASHN AI or Replicate; the built-in Smart Pose-Fit when no
-    AI engine is set up), with a before/after slider, save, download and share.
+    AI engine is set up). The result shows in full, with a Compare button for a before/after
+    slider, plus save, download and share.
 - **Plans:** Free (10 photo try-ons a month), Pro Stylist (₹499, 150) and Brand Studio (₹2,999,
   2,000). The live camera is always free and unlimited.
 - **Account:** profile and measurements, addresses, orders, try-on gallery, plan and credits.
@@ -220,7 +221,11 @@ cd ..\server; npm run build; npm start
 Open http://localhost:5000. For a real deployment:
 
 - Set `NODE_ENV=production` and `CLIENT_URL=https://your-domain` in `server/.env`.
-- Serve over HTTPS. In production the session cookie is marked `Secure`.
+- Serve over HTTPS. In production the session cookie is marked `Secure`, and the API trusts the
+  first proxy (Render, Railway, Nginx) so that works behind one.
+- Storefront on a different domain from the API (for example Vercel + Render): also set
+  `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address, and build the client with
+  `VITE_API_URL=https://your-api-domain/api`. Keep `lax` when the API serves the storefront.
 - Add your server's IP address to the MongoDB Atlas **Network Access** list.
 
 ## Useful commands
@@ -230,7 +235,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 28 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 38 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview of it |

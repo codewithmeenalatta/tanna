@@ -34,6 +34,8 @@
 
 @layer base {
   html {
+    /* Focus and in-page jumps stop below the sticky header instead of under it. */
+    scroll-padding-top: 8rem;
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
