@@ -450,8 +450,8 @@
     },
     "payment": {
       "cod": "Cash on delivery",
-      "upi": "UPI (test)",
-      "card": "Card (test)"
+      "upi": "UPI",
+      "card": "Card"
     },
     "paymentStatus": {
       "pending": "Pay on delivery",

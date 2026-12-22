@@ -21,9 +21,9 @@ function Delta({ now, prev, days }) {
 
 function Kpi({ label, value, children }) {
   return (
-    <div className="rounded-xl border border-line bg-ivory px-5 py-4">
+    <div className="rounded-xl border border-line bg-ivory px-4 py-4 sm:px-5">
       <p className="text-sm text-taupe">{label}</p>
-      <p className="mt-1 font-display text-3xl tabular-nums">{value}</p>
+      <p className="mt-1 font-display text-2xl tabular-nums sm:text-3xl">{value}</p>
       {children}
     </div>
   );

@@ -1,5 +1,7 @@
 # Taana: AI virtual try-on and ethnic fashion commerce
 
+<!-- Replace <YOUR_GITHUB_USERNAME>/taana in the CI badge with this repository's owner/name once it is on GitHub. -->
+[![CI](https://github.com/<YOUR_GITHUB_USERNAME>/taana/actions/workflows/ci.yml/badge.svg)](https://github.com/<YOUR_GITHUB_USERNAME>/taana/actions/workflows/ci.yml)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)
@@ -18,12 +20,14 @@ admin console with analytics. The whole interface is in English and Hindi.
 
 **Live demo:** _add the URL here once it is deployed._
 
-<!-- Screenshots: save them in docs/screenshots/ and uncomment.
-![Shop](docs/screenshots/shop.png)
-![Try-on studio](docs/screenshots/studio.png)
-![Order tracking](docs/screenshots/order.png)
-![Admin analytics](docs/screenshots/admin.png)
--->
+| Storefront | AI try-on studio |
+| --- | --- |
+| ![Shop page with collection, occasion and category filters beside the product grid](docs/screenshots/storefront.png) | ![Photo try-on: the shopper's photo beside the chosen blazer, ready for an AI render](docs/screenshots/tryon-studio.png) |
+| **Order tracking** | **Admin analytics** |
+| ![Shipped order with courier, tracking ID, a timed step-by-step timeline from the Jaipur fulfilment centre, items and GST invoice](docs/screenshots/order-tracking.png) | ![Admin dashboard with revenue and try-on KPIs, daily charts, payment split, top sellers and low-stock alerts](docs/screenshots/admin-analytics.png) |
+
+Screens from the running app. The order and the dashboard show sample data, and the shopper photo
+is a stock photo from the catalogue.
 
 ## Engineering highlights
 
@@ -223,6 +227,9 @@ Routes marked **auth** need the session cookie; **verified** also needs a confir
 ```powershell
 cd server; npm test
 ```
+
+GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the server's typecheck, build and tests and
+the client's tests and build on every push and pull request to `main`, with no secrets.
 
 60 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
 providers stubbed so no real key is ever used:
