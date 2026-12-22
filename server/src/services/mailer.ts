@@ -13,32 +13,84 @@ const transport = env.smtp.host
     })
   : null;
 
+const from = () => `"Taana" <${env.smtp.user || `no-reply@${env.smtp.host}`}>`;
+
+/* ----------------------------- Branded HTML ----------------------------- */
+
+const C = { green: '#1b4332', cream: '#f6f1e8', card: '#fffdf8', ink: '#221e1b', muted: '#6e645b', line: '#e3d9c8' };
+const SERIF = "Georgia,'Times New Roman',serif";
+
+/** Escapes text for HTML: names, addresses and product names come from shoppers and admins. */
+export const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** The shell every email shares: inline styles and tables only, so Gmail, Outlook and phone apps keep it. */
+function layout(preheader: string, content: string): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Taana</title></head>
+<body style="margin:0;padding:0;background:${C.cream};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.cream};"><tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:${C.card};border:1px solid ${C.line};border-radius:12px;overflow:hidden;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:${C.ink};">
+<tr><td style="background:${C.green};padding:18px 28px;font-family:${SERIF};font-size:26px;line-height:1.2;color:#ffffff;">Taana</td></tr>
+<tr><td style="padding:28px;">${content}</td></tr>
+<tr><td style="padding:16px 28px;border-top:1px solid ${C.line};font-size:12px;line-height:1.5;color:${C.muted};">Taana, try on before you buy. You are getting this email because of your Taana account.</td></tr>
+</table></td></tr></table>
+</body></html>`;
+}
+
+const heading = (text: string) => `<h1 style="margin:0 0 12px;font-family:${SERIF};font-size:24px;line-height:1.3;font-weight:normal;color:${C.ink};">${esc(text)}</h1>`;
+const para = (text: string, muted = false) => (text ? `<p style="margin:0 0 14px;${muted ? `color:${C.muted};` : ''}">${esc(text)}</p>` : '');
+const button = (href: string, label: string) =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 4px;"><tr><td style="border-radius:999px;background:${C.green};"><a href="${esc(href)}" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">${esc(label)}</a></td></tr></table>`;
+
+/* ------------------------------ Email codes ------------------------------ */
+
 const SUBJECTS: Record<OtpPurpose, string> = {
   verify: 'Your Taana sign-up code',
   reset: 'Your Taana password reset code',
   cod: 'Your Taana code to confirm cash on delivery',
 };
 
-/** Emails a 6-digit code. Without SMTP, development prints it to the console; production refuses. */
-export async function sendOtpEmail(to: string, code: string, purpose: OtpPurpose, minutes = 10): Promise<void> {
+const OTP_USE: Record<OtpPurpose, string> = {
+  verify: 'Enter this code to confirm your email and finish signing up.',
+  reset: 'Enter this code to choose a new password.',
+  cod: 'Enter this code at checkout to place your cash on delivery order.',
+};
+
+/** A code email: subject, plain text, and HTML with the code in a large box. */
+export function otpEmail(code: string, purpose: OtpPurpose, minutes: number): { subject: string; text: string; html: string } {
   const what = purpose === 'cod' ? 'To place your cash on delivery order, enter this code at checkout: ' : 'Your code is ';
   const text = `${what}${code}. It works for ${minutes} minutes. If you did not ask for it, you can ignore this email.`;
+  const html = layout(
+    `Your code is ${code}`,
+    heading(SUBJECTS[purpose].replace('Your Taana ', 'Your ')) +
+      para(OTP_USE[purpose]) +
+      `<div style="margin:6px 0 18px;padding:16px 8px 16px 18px;border:2px solid ${C.green};border-radius:10px;background:${C.cream};text-align:center;font-family:'Courier New',Courier,monospace;font-size:34px;line-height:1.2;font-weight:bold;letter-spacing:10px;color:${C.green};">${esc(code)}</div>` +
+      para(`It works for ${minutes} minutes. If you did not ask for it, you can ignore this email.`, true),
+  );
+  return { subject: SUBJECTS[purpose], text, html };
+}
+
+/** Emails a 6-digit code. Without SMTP, development prints it to the console; production refuses. */
+export async function sendOtpEmail(to: string, code: string, purpose: OtpPurpose, minutes = 10): Promise<void> {
   if (transport) {
-    await transport.sendMail({ from: `"Taana" <${env.smtp.user || `no-reply@${env.smtp.host}`}>`, to, subject: SUBJECTS[purpose], text });
+    await transport.sendMail({ from: from(), to, ...otpEmail(code, purpose, minutes) });
     return;
   }
   if (env.isProduction) throw new ApiError(503, 'Email is not set up on this server yet, so no code could be sent.');
   console.log(`\n[mail] ${SUBJECTS[purpose]} for ${to}: ${code}  (SMTP is not set, so the code is shown here)\n`);
 }
 
-const ORDER_NEWS: Record<IOrder['status'], { subject: string; line: string }> = {
-  placed: { subject: 'Order {n} placed successfully', line: 'Thank you for your order. Here are the details.' },
-  confirmed: { subject: 'Order {n} confirmed', line: 'Your order is confirmed and is being prepared.' },
-  packed: { subject: 'Order {n} is packed', line: 'Your order is packed and will be handed to the courier soon.' },
-  shipped: { subject: 'Order {n} has shipped', line: 'Your order is on its way.' },
-  out_for_delivery: { subject: 'Order {n} is out for delivery', line: 'Your order will reach you today.' },
-  delivered: { subject: 'Order {n} was delivered', line: 'Your order was delivered. Size exchanges are open for 15 days.' },
-  cancelled: { subject: 'Order {n} was cancelled', line: 'Your order {n} was cancelled.' },
+/* ------------------------------ Order emails ------------------------------ */
+
+const ORDER_NEWS: Record<IOrder['status'], { subject: string; title: string; line: string }> = {
+  placed: { subject: 'Order {n} placed successfully', title: 'Your order is placed', line: 'Thank you for your order. Here are the details.' },
+  confirmed: { subject: 'Order {n} confirmed', title: 'Your order is confirmed', line: 'Your order is confirmed and is being prepared.' },
+  packed: { subject: 'Order {n} is packed', title: 'Your order is packed', line: 'Your order is packed and will be handed to the courier soon.' },
+  shipped: { subject: 'Order {n} has shipped', title: 'Your order is on its way', line: 'Your order is on its way.' },
+  out_for_delivery: { subject: 'Order {n} is out for delivery', title: 'Arriving today', line: 'Your order will reach you today.' },
+  delivered: { subject: 'Order {n} was delivered', title: 'Your order was delivered', line: 'Your order was delivered. Size exchanges are open for 15 days.' },
+  cancelled: { subject: 'Order {n} was cancelled', title: 'Your order was cancelled', line: 'Your order {n} was cancelled.' },
 };
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -46,44 +98,78 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 type EmailedOrder = Pick<IOrder, 'number' | 'status' | 'items' | 'shipping' | 'total' | 'expectedBy' | 'payment' | 'address' | 'timeline'>;
 
 /**
- * An order email as plain text. `event` is the order's status, or 'placed' for the confirmation an
- * online order gets once its payment is verified. The placed email has everything; the rest are short.
+ * An order email as plain text and HTML. `event` is the order's status, or 'placed' for the
+ * confirmation an online order gets once its payment is verified. The placed email has everything;
+ * the rest are short.
  */
-export function orderEmail(order: EmailedOrder, name: string, event: IOrder['status'] = order.status): { subject: string; text: string } {
+export function orderEmail(order: EmailedOrder, name: string, event: IOrder['status'] = order.status): { subject: string; text: string; html: string } {
   const news = ORDER_NEWS[event];
+  const first = name.split(' ')[0];
   const link = `${env.clientOrigins[0]}/account/orders/${order.number}`;
+  const line = news.line.replace('{n}', order.number);
   const expected = ['placed', 'confirmed', 'packed', 'shipped'].includes(event)
     ? `Expected by ${new Date(order.expectedBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}.`
     : '';
-  let body: string[];
-  if (event === 'placed') {
-    const { method } = order.payment;
-    const a = order.address;
-    body = [
-      `Order ID: ${order.number}`,
-      `Payment: ${method === 'cod' ? `Cash on delivery. Please keep ${rupees(order.total)} ready when it arrives.` : `Paid online (${method === 'upi' ? 'UPI' : 'card'})`}`,
-      expected,
-      '',
-      ...order.items.map((i) => `- ${i.name}, size ${i.size}, qty ${i.qty}: ${rupees(i.unitPrice * i.qty)}`),
-      `Shipping: ${order.shipping === 0 ? 'Free' : rupees(order.shipping)}`,
-      `Total: ${rupees(order.total)}`,
-      '',
-      'Delivering to:',
-      `${a.fullName}, ${a.phone}`,
-      [a.line1, a.line2].filter(Boolean).join(', '),
-      `${a.city}, ${a.state} ${a.pincode}`,
-    ];
-  } else if (event === 'cancelled') {
-    const reason = order.timeline.at(-1)?.note ?? '';
-    const refund = order.payment.status === 'refunded' ? `The ${rupees(order.total)} you paid goes back to the same payment method within 5 to 7 working days.` : '';
-    body = [reason, refund];
-  } else {
-    body = [expected];
-  }
-  const text = [`Hi ${name.split(' ')[0]},`, '', news.line.replace('{n}', order.number), ...body, '', `Track your order: ${link}`, '', 'Taana']
-    .filter((line, i, all) => line !== '' || all[i - 1] !== '')
+  const { method } = order.payment;
+  const payment =
+    method === 'cod' ? `Cash on delivery. Please keep ${rupees(order.total)} ready when it arrives.` : `Paid online (${method === 'upi' ? 'UPI' : 'card'})`;
+  const a = order.address;
+  const address = [`${a.fullName}, ${a.phone}`, [a.line1, a.line2].filter(Boolean).join(', '), `${a.city}, ${a.state} ${a.pincode}`];
+  const reason = order.timeline.at(-1)?.note ?? '';
+  const refund = order.payment.status === 'refunded' ? `The ${rupees(order.total)} you paid goes back to the same payment method within 5 to 7 working days.` : '';
+
+  const body =
+    event === 'placed'
+      ? [
+          `Order ID: ${order.number}`,
+          `Payment: ${payment}`,
+          expected,
+          '',
+          ...order.items.map((i) => `- ${i.name}, size ${i.size}, qty ${i.qty}: ${rupees(i.unitPrice * i.qty)}`),
+          `Shipping: ${order.shipping === 0 ? 'Free' : rupees(order.shipping)}`,
+          `Total: ${rupees(order.total)}`,
+          '',
+          'Delivering to:',
+          ...address,
+        ]
+      : event === 'cancelled'
+        ? [reason, refund]
+        : [expected];
+  const text = [`Hi ${first},`, '', line, ...body, '', `Track your order: ${link}`, '', 'Taana']
+    .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join('\n');
-  return { subject: news.subject.replace('{n}', order.number), text };
+
+  const cell = `padding:10px 0;border-bottom:1px solid ${C.line};vertical-align:top;`;
+  const facts = (rows: [string, string][]) =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;">${rows
+      .filter(([, v]) => v)
+      .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:${C.muted};white-space:nowrap;vertical-align:top;">${esc(k)}</td><td style="padding:4px 0;">${esc(v)}</td></tr>`)
+      .join('')}</table>`;
+  const summary =
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border-top:1px solid ${C.line};">` +
+    order.items
+      .map(
+        (i) =>
+          `<tr><td style="${cell}">${esc(i.name)}<br><span style="font-size:13px;color:${C.muted};">Size ${esc(i.size)}, qty ${i.qty}</span></td><td align="right" style="${cell}white-space:nowrap;">${rupees(i.unitPrice * i.qty)}</td></tr>`,
+      )
+      .join('') +
+    `<tr><td style="padding:10px 0 0;color:${C.muted};">Shipping</td><td align="right" style="padding:10px 0 0;">${order.shipping === 0 ? 'Free' : rupees(order.shipping)}</td></tr>` +
+    `<tr><td style="padding:6px 0 0;font-weight:bold;font-size:17px;">Total</td><td align="right" style="padding:6px 0 0;font-weight:bold;font-size:17px;color:${C.green};white-space:nowrap;">${rupees(order.total)}</td></tr></table>`;
+
+  const htmlBody =
+    event === 'placed'
+      ? para(`Thank you, ${first}. Here are the details.`) +
+        facts([
+          ['Order ID', order.number],
+          ['Payment', payment],
+          ['Delivery', expected.replace(/\.$/, '')],
+        ]) +
+        summary +
+        `<p style="margin:0 0 4px;color:${C.muted};font-size:13px;">Delivering to</p><p style="margin:0;">${address.map(esc).join('<br>')}</p>`
+      : para(`Hi ${first}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`) + para(event === 'cancelled' ? reason : expected) + para(event === 'cancelled' ? refund : '');
+  const html = layout(`${news.subject.replace('{n}', order.number)}. ${event === 'placed' ? `Total ${rupees(order.total)}.` : ''}`, heading(news.title) + htmlBody + button(link, event === 'cancelled' ? 'View order' : 'Track your order'));
+
+  return { subject: news.subject.replace('{n}', order.number), text, html };
 }
 
 /** Emails the shopper about an order (see orderEmail). Never throws: a lost email must not fail the order. */
@@ -91,12 +177,12 @@ export async function sendOrderEmail(order: IOrder, event: IOrder['status'] = or
   try {
     const user = await User.findById(order.user, 'email name').lean();
     if (!user) return;
-    const { subject, text } = orderEmail(order, user.name, event);
+    const mail = orderEmail(order, user.name, event);
     if (!transport) {
-      if (!env.isProduction && !env.isTest) console.log(`[mail] "${subject}" for ${user.email} (SMTP is not set, so it was not sent)`);
+      if (!env.isProduction && !env.isTest) console.log(`[mail] "${mail.subject}" for ${user.email} (SMTP is not set, so it was not sent)`);
       return;
     }
-    await transport.sendMail({ from: `"Taana" <${env.smtp.user || `no-reply@${env.smtp.host}`}>`, to: user.email, subject, text });
+    await transport.sendMail({ from: from(), to: user.email, ...mail });
   } catch (err) {
     console.warn(`[mail] Email for order ${order.number} failed:`, err instanceof Error ? err.message : err);
   }

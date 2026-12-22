@@ -258,7 +258,8 @@ shopper's account email. The order is created only after the right code is enter
 5 tries, a new code after a minute), so a stolen session cannot send cash on delivery orders to
 any address. Without SMTP, development prints this code in the API console too.
 
-**Order emails.** With SMTP set, shoppers get an "Order placed successfully" email with the order
+**Order emails.** All emails (codes and orders) are sent as branded HTML with a plain-text copy
+for mail apps that show text only. With SMTP set, shoppers get an "Order placed successfully" email with the order
 ID, items, total, payment method (cash on delivery or paid online) and delivery address. Cash on
 delivery orders get it once the code is accepted, online orders once the payment is verified.
 Status changes from the admin panel and cancellations get a short email with a tracking link
@@ -337,6 +338,14 @@ Open http://localhost:5000. For a real deployment:
 - Storefront on a different domain from the API (for example Vercel + Render): also set
   `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address, and build the client with
   `VITE_API_URL=https://your-api-domain/api`. Keep `lax` when the API serves the storefront.
+  Safari blocks cross-site cookies by default, so on iPhones and Macs sign-in only lasts if the
+  storefront and API share a site (for example `taana.in` and `api.taana.in`).
+- Vercel (Root Directory `client`): `client/vercel.json` sends every path to `index.html`, so a
+  refresh on `/studio` or `/account/orders/...` works.
+- Render (Root Directory `server`): build with `npm ci --include=dev && npm run build` (TypeScript
+  is a dev dependency, which `NODE_ENV=production` would skip) and start with `npm start`. Its disk
+  is wiped on each deploy, so uploaded photos do not survive one unless you attach a disk and
+  point `UPLOAD_DIR` at it.
 - Add your server's IP address to the MongoDB Atlas **Network Access** list.
 
 ## Useful commands
@@ -346,7 +355,7 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 53 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 54 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm test` | Photo framing checks (Node's built-in test runner) |

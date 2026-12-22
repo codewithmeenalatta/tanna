@@ -5,7 +5,7 @@ import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from 
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { setupSummary } from '../config/env';
 import { gstBreakup, gstRate } from '../services/invoice';
-import { orderEmail } from '../services/mailer';
+import { orderEmail, otpEmail } from '../services/mailer';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
 import { cropPersonForAi } from '../services/tryon/engine';
@@ -100,6 +100,21 @@ describe('order emails and setup line', () => {
     const { subject, text } = orderEmail({ ...order, status: 'confirmed', payment: { method: 'upi', status: 'paid', reference: 'pay_1' } }, 'A', 'placed');
     expect(subject).toBe('Order TA261222-12345 placed successfully');
     expect(text).toContain('Payment: Paid online (UPI)');
+  });
+
+  it('sends branded HTML next to the text, with shopper text escaped', () => {
+    const code = otpEmail('482913', 'cod', 5);
+    expect(code.text).toContain('482913. It works for 5 minutes.');
+    expect(code.html).toMatch(/<div[^>]*letter-spacing:10px[^>]*>482913<\/div>/);
+    expect(code.html).toContain('It works for 5 minutes.');
+
+    const placed = orderEmail({ ...order, items: [{ ...order.items[0], name: 'Silk <script>alert(1)</script>' }] }, 'Ananya "A" Rao');
+    expect(placed.html).not.toContain('<script>');
+    expect(placed.html).toContain('Silk &lt;script&gt;');
+    expect(placed.html).toContain('Thank you, Ananya.');
+    for (const part of ['TA261222-12345', '₹8,580', '₹99', '₹8,679', 'Cash on delivery', 'Pune, Maharashtra 411045', '/account/orders/TA261222-12345" style', '>Track your order</a>']) {
+      expect(placed.html).toContain(part);
+    }
   });
 
   it('keeps the cancel email short, with the reason and any refund', () => {
