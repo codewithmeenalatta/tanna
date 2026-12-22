@@ -348,7 +348,8 @@
     "signInInstead": "Sign in",
     "demoHint": "Trying the demo? The sign-in details for the demo shopper and admin are in README.md.",
     "asideTitle": "Your trial room, at home.",
-    "asideBody": "Save looks from the studio, compare two outfits side by side, and keep your measurements in one place."
+    "asideBody": "Save looks from the studio, compare two outfits side by side, and keep your measurements in one place.",
+    "cookieBlocked": "Your browser blocked the cookie that keeps you signed in. Update your browser, or use another one such as Chrome, Edge or Firefox."
   },
   "verify": {
     "title": "Confirm your email",

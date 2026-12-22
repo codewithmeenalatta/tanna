@@ -233,10 +233,11 @@ cd server; npm test
 GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the server's typecheck, build and tests and
 the client's tests and build on every push and pull request to `main`, with no secrets.
 
-62 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
+63 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
 providers stubbed so no real key is ever used:
 
-- **API (34):** auth and email codes, password-change sign-out, cross-site write refusal,
+- **API (35):** auth and email codes, password-change sign-out, cross-site write refusal, the
+  partitioned session cookie,
   verified-only routes, catalogue and bag, checkout pricing from the catalogue only, idempotent
   retries, the last piece sold once, cash on delivery codes (expiry, attempts, resend wait), Razorpay signatures
   (valid, forged, wrong payment) and webhooks, invoices, the tracking timeline with exact times and
@@ -247,7 +248,7 @@ providers stubbed so no real key is ever used:
   size finder, email content, ship-date cutoff, CSV escaping and formula safety, the setup line
   never printing a key, restoring catalogue photos and try-on layers on a fresh disk.
 
-The client has photo-framing tests (`cd client; npm test`). `npm run typecheck` and `npm run build`
+The client has photo-framing and signed-out-session tests (`cd client; npm test`). `npm run typecheck` and `npm run build`
 in `server/`, and `npm run build` in `client/`, must pass before a commit.
 
 ## Deployment
@@ -265,9 +266,10 @@ Vercel for the storefront and Render for the API.
   `client/vercel.json` sends every path to `index.html`, so a refresh on `/studio` works.
 - **Split domains:** set `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address.
   The session cookie then travels with cross-site requests, so the API refuses any write whose
-  `Origin` is not in `CLIENT_URL`.
-  Safari blocks cross-site cookies, so on iPhones and Macs sign-in only lasts when storefront and
-  API share a site (for example `taana.in` and `api.taana.in`).
+  `Origin` is not in `CLIENT_URL`. The cookie is also `Partitioned` (tied to the storefront), so
+  browsers that block third-party cookies still keep it: Chrome, Edge, Firefox and Safari 26.2 or
+  later. Older browsers are told at sign-in that their cookie was blocked. Invoice and CSV
+  downloads go through the session for the same reason, rather than as plain links to the API.
 - **Atlas:** add the server's outbound IP addresses to **Network Access**.
 - **Razorpay webhook:** `https://your-api.onrender.com/api/payments/webhook` with events `payment.captured`
   and `order.paid`; its secret goes in `RAZORPAY_WEBHOOK_SECRET`.
@@ -338,11 +340,11 @@ or `images`). Imports arrive as drafts until published.
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | The 62 API and unit tests |
+| `server/` | `npm test` | The 63 API and unit tests |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts (`-- --photos` downloads photos again) |
 | `client/` | `npm run dev` | Storefront with hot reload |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview |
-| `client/` | `npm test` | Photo framing checks |
+| `client/` | `npm test` | Photo framing and signed-out-session checks |
 
 ### Troubleshooting
 

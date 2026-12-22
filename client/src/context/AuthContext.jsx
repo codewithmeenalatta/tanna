@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { del, get, patch, post } from '../lib/api';
+import { del, get, onSessionLost, patch, post } from '../lib/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -23,6 +23,19 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
+  // A 401 means the API has no session for this browser any more, so show the shopper signed out.
+  useEffect(() => onSessionLost(() => setUser(null)), []);
+
+  // Sign-in answers with the account even when the browser refuses the session cookie, so check
+  // that the session stuck before showing the shopper as signed in.
+  const keepSession = useCallback(
+    async (account) => {
+      if (account && !(await get('/auth/me'))) throw Object.assign(new Error('session cookie refused'), { userMessage: t('auth.cookieBlocked') });
+      setUser(account);
+    },
+    [t],
+  );
+
   // A signed-in shopper's saved language wins over the device's choice.
   useEffect(() => {
     if (user?.language && user.language !== i18n.language) i18n.changeLanguage(user.language);
@@ -31,16 +44,16 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const res = await post('/auth/login', { email, password });
-    setUser(res.data);
+    await keepSession(res.data);
     return res;
-  }, []);
+  }, [keepSession]);
 
   const register = useCallback(async (body) => {
     const res = await post('/auth/register', { ...body });
-    setUser(res.data);
+    await keepSession(res.data);
     if (i18n.language !== 'en') patch('/account/profile', { language: i18n.language }).catch(() => {});
     return res;
-  }, [i18n.language]);
+  }, [i18n.language, keepSession]);
 
   const logout = useCallback(async () => {
     await post('/auth/logout').catch(() => {});

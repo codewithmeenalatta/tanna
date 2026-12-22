@@ -17,6 +17,7 @@ function cookieOptions(): CookieOptions {
     httpOnly: true,
     secure: env.cookie.secure,
     sameSite: env.cookie.sameSite,
+    partitioned: env.cookie.partitioned,
     path: '/',
   };
 }
@@ -32,6 +33,8 @@ export function setSessionCookie(res: Response, user: UserDocument): void {
 
 export function clearSessionCookie(res: Response): void {
   res.clearCookie(env.cookie.name, cookieOptions());
+  // Sessions started before cookies were partitioned live in a separate, unpartitioned cookie.
+  if (env.cookie.partitioned) res.clearCookie(env.cookie.name, { ...cookieOptions(), partitioned: false });
 }
 
 async function loadSessionUser(req: Request): Promise<UserDocument | null> {

@@ -6,7 +6,8 @@ import { AddressText } from '../../components/AddressForm';
 import { ErrorState, RowsSkeleton } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { apiUrl, assetUrl, errorMessage, post } from '../../lib/api';
+import { assetUrl, errorMessage, post } from '../../lib/api';
+import { downloadFile } from '../../lib/download';
 import { formatDate, formatDateTime, formatINR } from '../../lib/format';
 import { payOnline } from '../../lib/razorpay';
 import { useApi, useTitle } from '../../lib/useApi';
@@ -319,10 +320,14 @@ export default function OrderDetail() {
               {order.payment.reference ? <p className="mt-1 text-sm text-taupe">{t('orders.reference', { ref: order.payment.reference })}</p> : null}
             </div>
             {INVOICED.includes(order.status) ? (
-              <a href={apiUrl(`/orders/${order.number}/invoice`)} download className="btn btn-outline sm:col-span-2">
+              <button
+                type="button"
+                onClick={() => downloadFile(`/orders/${order.number}/invoice`, `Taana-invoice-${order.number}.pdf`).catch((err) => toast.error(errorMessage(err)))}
+                className="btn btn-outline sm:col-span-2"
+              >
                 <FileDown className="size-4" aria-hidden />
                 {t('orders.invoice')}
-              </a>
+              </button>
             ) : null}
           </section>
         </div>

@@ -243,6 +243,27 @@ describe('health and auth', () => {
     }
   });
 
+  it('partitions the SameSite=None session cookie so browsers that block third-party cookies keep it', async () => {
+    const cookie = env.cookie as { sameSite: string; secure: boolean; partitioned: boolean };
+    const saved = { ...cookie };
+    Object.assign(cookie, { sameSite: 'none', secure: true, partitioned: true });
+    try {
+      const login = await request(app).post('/api/auth/login').send({ email: 'aanya@example.test', password: 'Shopping2026' }).expect(200);
+      const session = [login.headers['set-cookie']].flat()[0] as string;
+      expect(session).toMatch(/HttpOnly/);
+      expect(session).toMatch(/Secure/);
+      expect(session).toMatch(/SameSite=None/);
+      expect(session).toMatch(/Partitioned/);
+      // Sign-out clears the partitioned cookie and any unpartitioned one from before the change.
+      const out = [(await request(app).post('/api/auth/logout').expect(200)).headers['set-cookie']].flat() as string[];
+      expect(out).toHaveLength(2);
+      expect(out.filter((c) => /Partitioned/.test(c))).toHaveLength(1);
+      expect(out.every((c) => /^taana_session=;/.test(c) && /Expires=Thu, 01 Jan 1970/.test(c))).toBe(true);
+    } finally {
+      Object.assign(cookie, saved);
+    }
+  });
+
   it('signs out other devices when the password changes', async () => {
     const laptop = await signIn('aanya@example.test', 'Shopping2026');
     const phone = await signIn('aanya@example.test', 'Shopping2026');

@@ -4,7 +4,9 @@ import { Link } from 'react-router';
 import { Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApi, useTitle } from '../../lib/useApi';
-import { apiUrl, assetUrl } from '../../lib/api';
+import { assetUrl, errorMessage } from '../../lib/api';
+import { downloadFile } from '../../lib/download';
+import { useToast } from '../../context/ToastContext';
 import { formatDate, formatINR, formatNumber } from '../../lib/format';
 import { ErrorState, Spinner } from '../../components/ui';
 import { AdminHeader, CHART, Card, FilterTabs, ORDER_STATUS_TONE, Pill, TableShell, td, th } from './adminUi';
@@ -154,6 +156,7 @@ function PaymentSplit({ payments }) {
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
+  const toast = useToast();
   useTitle(t('admin.overview.title'));
   const [range, setRange] = useState(7);
   const { data, error, loading, reload } = useApi('/admin/analytics', { range });
@@ -172,10 +175,16 @@ export default function Dashboard() {
           onChange={setRange}
           options={RANGES.map((r) => ({ value: r, label: t('admin.overview.range', { days: r }) }))}
         />
-        <a href={apiUrl('/admin/orders/export.csv')} download className="btn btn-outline">
+        <button
+          type="button"
+          onClick={() =>
+            downloadFile('/admin/orders/export.csv', `taana-orders-${new Date().toISOString().slice(0, 10)}.csv`).catch((err) => toast.error(errorMessage(err)))
+          }
+          className="btn btn-outline"
+        >
           <Download className="size-4" aria-hidden />
           {t('admin.overview.exportCsv')}
-        </a>
+        </button>
       </AdminHeader>
 
       {loading && !data ? (

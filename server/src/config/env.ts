@@ -144,6 +144,9 @@ export const env = {
     sameSite: e.COOKIE_SAMESITE,
     // Browsers reject SameSite=None cookies that are not Secure.
     secure: isProduction || e.COOKIE_SAMESITE === 'none',
+    // A cross-site API cookie counts as third-party; browsers that block those still keep a
+    // partitioned (CHIPS) one, tied to the storefront it was set from.
+    partitioned: e.COOKIE_SAMESITE === 'none',
     maxAgeMs: durationToMs(e.JWT_EXPIRES_IN),
   },
   tryOn: {

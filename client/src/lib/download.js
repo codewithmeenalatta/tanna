@@ -1,3 +1,4 @@
+import { api } from './api';
 import { loadImage } from './overlay';
 
 /** Free-plan downloads carry a small Taana mark; paid plans include HD downloads without it. */
@@ -14,6 +15,14 @@ function triggerDownload(blob, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/**
+ * Downloads a file from the API through the session. A plain link to the API would not carry the
+ * session cookie, which is partitioned to the storefront when the API is on another site.
+ */
+export async function downloadFile(path, filename) {
+  triggerDownload((await api.get(path, { responseType: 'blob' })).data, filename);
 }
 
 function drawMark(ctx, width, height) {
