@@ -4,10 +4,10 @@ import { env } from '../../config/env';
 import type { EngineKey, EngineMode } from '../../config/catalog';
 import type { DressDocument } from '../../models/Dress';
 import { EngineSettings } from '../../models/misc';
-import { renderGarmentOnWhite, renderGarmentPng } from '../garmentArt';
+import { renderGarmentPng } from '../garmentArt';
 import { readImageSource } from '../storage';
 import type { Adjustments, PoseLandmarks } from './fit';
-import { toFailure } from './failures';
+import { toFailure, TryOnFailure } from './failures';
 import { spaceChain } from './hfSpaces';
 import { FashnProvider, HuggingFaceProvider, ReplicateProvider, type ProgressListener, type TryOnProvider } from './providers';
 import { renderSmartFit } from './smartFit';
@@ -109,22 +109,21 @@ export async function loadGarmentLayer(dress: DressDocument): Promise<Buffer> {
   return renderGarmentPng(dress.type, dress.tryOn.palette);
 }
 
+/** The outfit photo the AI drapes. Never a drawn garment: a cartoon on a real body is worse than an error. */
 async function loadAiGarment(dress: DressDocument): Promise<Buffer> {
   const source = dress.tryOn.aiGarmentUrl || dress.images[0]?.url;
-  if (source) {
-    try {
-      const raw = await readImageSource(source);
-      return await sharp(raw)
-        .rotate()
-        .resize({ width: 768, height: 1024, fit: 'contain', background: '#ffffff' })
-        .flatten({ background: '#ffffff' })
-        .jpeg({ quality: 92 })
-        .toBuffer();
-    } catch {
-      // fall back to the drawn garment
-    }
+  try {
+    if (!source) throw new Error('no photo');
+    const raw = await readImageSource(source);
+    return await sharp(raw)
+      .rotate()
+      .resize({ width: 768, height: 1024, fit: 'contain', background: '#ffffff' })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+  } catch {
+    throw new TryOnFailure('failed', `The photo of ${dress.name} could not be loaded for the AI try-on.`);
   }
-  return renderGarmentOnWhite(dress.type, dress.tryOn.palette);
 }
 
 /* ------------------------------------------------------------------ */
@@ -161,6 +160,14 @@ export async function cropPersonForAi(photo: Buffer, pose: PoseLandmarks | null)
   const meta = await sharp(photo).metadata();
   const w = meta.width ?? AI_WIDTH;
   const h = meta.height ?? AI_HEIGHT;
+  if (h * 3 > w * 4) {
+    // Taller than 3:4 (a phone story or screenshot): pad the sides with white rather than cut off the head.
+    const { data, info } = await sharp(photo)
+      .resize({ width: AI_WIDTH, height: AI_HEIGHT, fit: 'contain', background: '#ffffff' })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+    return { data, width: info.width, height: info.height };
+  }
   let cropW = w;
   let cropH = Math.round((w * 4) / 3);
   if (cropH > h) {

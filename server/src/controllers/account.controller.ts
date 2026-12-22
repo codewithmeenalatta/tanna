@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import { isValidObjectId } from 'mongoose';
 import type { z } from 'zod';
-import { currentUser } from '../middlewares/auth';
+import { currentUser, setSessionCookie } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { CreditTxn } from '../models/misc';
 import { Order } from '../models/Order';
@@ -71,7 +71,9 @@ export async function changePassword(req: Request, res: Response) {
     throw ApiError.badRequest('Your current password is not correct.', { currentPassword: 'Incorrect password.' });
   }
   user.password = await bcrypt.hash(body.newPassword, 12);
+  user.tokenVersion += 1; // every other device signs out
   await user.save();
+  setSessionCookie(res, user); // this one stays signed in
   return ok(res, null, 200, 'Password changed.');
 }
 

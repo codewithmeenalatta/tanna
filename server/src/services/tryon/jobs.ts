@@ -4,7 +4,7 @@ import type { DressDocument } from '../../models/Dress';
 import { Dress } from '../../models/Dress';
 import { TryOnLook, type ILookProgress } from '../../models/TryOnLook';
 import { logCredit, releaseCredit, type CreditSource } from '../credits';
-import { writeUpload } from '../storage';
+import { removeUpload, writeUpload } from '../storage';
 import { randomId } from '../../utils/text';
 import { runPhotoTryOn } from './engine';
 import { toFailure } from './failures';
@@ -103,7 +103,7 @@ async function runPhotoJob(job: PhotoJob): Promise<void> {
     const failure = toFailure(err);
     console.warn(`[tryon] photo try-on failed (${failure.code}): ${failure.message.slice(0, 300)}`);
     await releaseCredit(job.userId, job.creditSource);
-    await TryOnLook.updateOne(
+    const before = await TryOnLook.findOneAndUpdate(
       { _id: job.lookId },
       {
         $set: {
@@ -115,9 +115,12 @@ async function runPhotoJob(job: PhotoJob): Promise<void> {
           creditsCharged: 0,
           durationMs: Date.now() - started,
           progress: null,
+          personImageUrl: '',
         },
       },
     );
+    // A failed look never reaches the gallery, so the shopper could not delete their photo there.
+    await removeUpload(before?.personImageUrl);
   }
 }
 
@@ -132,11 +135,13 @@ export async function failStaleLook(lookId: Types.ObjectId): Promise<boolean> {
         error: 'The render was interrupted because the server restarted.',
         creditsCharged: 0,
         progress: null,
+        personImageUrl: '',
       },
     },
   );
   if (!look) return false;
   if (look.user && look.creditsCharged > 0 && look.creditSource) await releaseCredit(look.user, look.creditSource);
+  await removeUpload(look.personImageUrl);
   return true;
 }
 

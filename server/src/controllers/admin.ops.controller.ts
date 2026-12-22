@@ -87,11 +87,9 @@ export async function adminUpdateOrderStatus(req: Request, res: Response) {
   order.status = body.status;
   order.timeline.push({ status: body.status, at: new Date(), note: body.note });
   if (body.status === 'delivered' && order.payment.method === 'cod') order.payment.status = 'paid';
-  if (body.status === 'cancelled') {
-    if (order.payment.status === 'paid') order.payment.status = 'refunded';
-    await restock(order.items);
-  }
+  if (body.status === 'cancelled' && order.payment.status === 'paid') order.payment.status = 'refunded';
   await order.save();
+  if (body.status === 'cancelled') await restock(order.items);
   await order.populate('user', 'name email');
   return ok(res, order, 200, 'Order updated.');
 }

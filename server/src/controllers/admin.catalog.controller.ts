@@ -154,6 +154,7 @@ function validatePrices(input: DressInput): void {
 export async function adminCreateDress(req: Request, res: Response) {
   const input = parseDressBody(req);
   validatePrices(input);
+  if (!input.sizes) throw ApiError.badRequest('Add at least one size.', { sizes: 'Add at least one size.' });
   const files = (req.files ?? {}) as UploadedFiles;
   const slug = await uniqueSlug(input.slug ?? input.name);
   const keptUrls = (input.keepImages ?? []).filter((u) => u.startsWith('https://') || u.startsWith('/uploads/'));
@@ -224,7 +225,7 @@ export async function adminUpdateDress(req: Request, res: Response) {
     fabric: input.fabric,
     care: input.care,
     fit: input.fit,
-    sizes: input.sizes,
+    ...(input.sizes ? { sizes: input.sizes } : {}),
     tags: input.tags,
     status: input.status,
     isFeatured: input.isFeatured,

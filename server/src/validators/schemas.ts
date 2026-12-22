@@ -174,7 +174,8 @@ export const adminDressSchema = z.object({
   fabric: z.string().trim().max(120).default(''),
   care: z.string().trim().max(200).default(''),
   fit: z.enum(FITS).default('regular'),
-  sizes: z.array(z.object({ size: z.enum(SIZES), stock: z.coerce.number().int().min(0).max(9999) })).min(1),
+  // Optional on update: left out, the live stock stays as it is (sales may have changed it).
+  sizes: z.array(z.object({ size: z.enum(SIZES), stock: z.coerce.number().int().min(0).max(9999) })).min(1).optional(),
   tags: z.array(z.string().trim().max(30)).max(12).default([]),
   status: z.enum(DRESS_STATUSES).default('draft'),
   isFeatured: z.boolean().default(false),

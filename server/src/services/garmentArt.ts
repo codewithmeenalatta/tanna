@@ -533,8 +533,3 @@ export function renderGarmentSvg(type: DressType, palette: GarmentPalette): stri
 export async function renderGarmentPng(type: DressType, palette: GarmentPalette): Promise<Buffer> {
   return sharp(Buffer.from(renderGarmentSvg(type, palette))).png({ compressionLevel: 9 }).toBuffer();
 }
-
-/** The same layer on a white background, used when an AI engine needs a garment photo. */
-export async function renderGarmentOnWhite(type: DressType, palette: GarmentPalette): Promise<Buffer> {
-  return sharp(Buffer.from(renderGarmentSvg(type, palette))).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();
-}

@@ -89,9 +89,10 @@ export async function photoTryOn(req: Request, res: Response) {
   if (engine !== 'smartfit') {
     let look: InstanceType<typeof TryOnLook>;
     let crop: Awaited<ReturnType<typeof cropPersonForAi>>;
+    let personUrl = '';
     try {
       crop = await cropPersonForAi(person.data, pose);
-      const personUrl = await writeUpload('people', `${randomId()}.jpg`, crop.data);
+      personUrl = await writeUpload('people', `${randomId()}.jpg`, crop.data);
       look = await TryOnLook.create({
         user: user._id,
         dress: dress._id,
@@ -107,6 +108,7 @@ export async function photoTryOn(req: Request, res: Response) {
       });
     } catch (err) {
       await releaseCredit(user._id, source);
+      await removeUpload(personUrl);
       throw err;
     }
     startPhotoJob({
@@ -155,7 +157,8 @@ export async function photoTryOn(req: Request, res: Response) {
     const message = err instanceof Error ? err.message : String(err);
     console.error('[tryon] photo try-on failed:', message);
     if (look) {
-      look.set({ status: 'failed', errorCode: 'failed', error: message.slice(0, 500), creditsCharged: 0, durationMs: Date.now() - started });
+      await removeUpload(look.personImageUrl);
+      look.set({ status: 'failed', errorCode: 'failed', error: message.slice(0, 500), creditsCharged: 0, durationMs: Date.now() - started, personImageUrl: '' });
       await look.save();
     }
     if (err instanceof ApiError) throw err;

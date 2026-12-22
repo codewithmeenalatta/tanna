@@ -10,6 +10,7 @@ import { createApp } from '../app';
 import { connectDatabase, disconnectDatabase } from '../config/db';
 import { env } from '../config/env';
 import { Dress } from '../models/Dress';
+import { CreditTxn } from '../models/misc';
 import { User } from '../models/User';
 import { renderGarmentPng } from '../services/garmentArt';
 import { ensureUploadDirs, savePng } from '../services/storage';
@@ -79,7 +80,8 @@ beforeAll(async () => {
         { size: 'S', stock: 2 },
         { size: 'M', stock: 1 },
       ],
-      tryOn: { layerUrl: sareeLayer.url, palette, anchors: { shoulderY: 0.14, shoulderSpan: 0.3667, hipY: 0.45 } },
+      // A local file stands in for the product photo the AI drapes (tests never reach the network).
+      tryOn: { layerUrl: sareeLayer.url, aiGarmentUrl: sareeLayer.url, palette, anchors: { shoulderY: 0.14, shoulderSpan: 0.3667, hipY: 0.45 } },
     },
     {
       ...base,
@@ -131,6 +133,15 @@ describe('health and auth', () => {
     expect((await agent.get('/api/auth/me')).body.data.name).toBe('Aanya');
     await agent.post('/api/auth/logout');
     expect((await agent.get('/api/auth/me')).body.data).toBeNull();
+  });
+
+  it('signs out other devices when the password changes', async () => {
+    const laptop = await signIn('aanya@example.test', 'Shopping2026');
+    const phone = await signIn('aanya@example.test', 'Shopping2026');
+    expect((await laptop.post('/api/account/password').send({ currentPassword: 'Shopping2026', newPassword: 'Shopping2027' })).status).toBe(200);
+    expect((await laptop.get('/api/auth/me')).body.data.name).toBe('Aanya');
+    expect((await phone.get('/api/auth/me')).body.data).toBeNull();
+    expect((await laptop.post('/api/account/password').send({ currentPassword: 'Shopping2027', newPassword: 'Shopping2026' })).status).toBe(200);
   });
 });
 
@@ -188,8 +199,13 @@ describe('bag, checkout and orders', () => {
   it('places an order, reserves stock, and puts it back on cancellation', async () => {
     const agent = await signIn('aanya@example.test', 'Shopping2026');
     const address = { fullName: 'Aanya Sharma', phone: '9823012345', line1: '302 Lotus Residency', city: 'Pune', state: 'Maharashtra', pincode: '411004' };
-    const res = await agent.post('/api/orders').send({ address, paymentMethod: 'upi' });
-    expect(res.status).toBe(201);
+    // A double submit: the bag is taken once, so only one order is placed.
+    const pair = await Promise.all([1, 2].map(() => agent.post('/api/orders').send({ address, paymentMethod: 'upi' })));
+    const res = pair.find((r) => r.status === 201)!;
+    const twin = pair.find((r) => r !== res)!;
+    expect(res).toBeDefined();
+    expect(twin.status).toBe(400);
+    expect(twin.body.message).toBe('Your bag is empty.');
     expect(res.body.data.total).toBe(19800);
     expect(res.body.data.payment.status).toBe('paid');
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(0);
@@ -198,7 +214,10 @@ describe('bag, checkout and orders', () => {
 
     const number = res.body.data.number as string;
     expect((await agent.get('/api/orders')).body.data).toHaveLength(1);
-    const cancelled = await agent.post(`/api/orders/${number}/cancel`);
+    // Two cancels at once: only one wins, so the stock goes back once.
+    const both = await Promise.all([agent.post(`/api/orders/${number}/cancel`), agent.post(`/api/orders/${number}/cancel`)]);
+    const cancelled = both.find((r) => r.status === 200)!;
+    expect([400, 409]).toContain(both.find((r) => r !== cancelled)!.status);
     expect(cancelled.body.data.status).toBe('cancelled');
     expect(cancelled.body.data.payment.status).toBe('refunded');
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'S')?.stock).toBe(2);
@@ -212,6 +231,7 @@ describe('bag, checkout and orders', () => {
     const res = await agent.post('/api/orders').send({ addressId: me.body.data.addresses[0]._id, paymentMethod: 'cod' });
     expect(res.status).toBe(409);
     expect((await Dress.findOne({ slug: 'test-saree' }))?.sizes.find((s) => s.size === 'M')?.stock).toBe(1);
+    expect((await agent.get('/api/cart')).body.data.count).toBe(3); // a failed order leaves the bag as it was
     await agent.delete('/api/cart');
   });
 });
@@ -292,7 +312,10 @@ describe('try-on studio', () => {
       expect(first.status).toBe(202);
       expect(first.body.data.look.status).toBe('processing');
       const failed = await waitForLook(agent, first.body.data.look._id);
-      expect(failed.look).toMatchObject({ status: 'failed', errorCode: 'quota', retryAfterSec: 600, engine: 'huggingface', resultImageUrl: '' });
+      expect(failed.look).toMatchObject({ status: 'failed', errorCode: 'quota', retryAfterSec: 600, engine: 'huggingface', resultImageUrl: '', personImageUrl: '' });
+      // The shopper's photo is deleted with the failed render.
+      const personFile = path.join(env.paths.uploadDir, String(first.body.data.look.personImageUrl).replace('/uploads/', ''));
+      await expect(fs.access(personFile)).rejects.toThrow();
       expect(failed.credits.remaining).toBe(9);
 
       // A backup Space makes it: the result matches the 3:4 person crop and one credit is used.
@@ -327,6 +350,25 @@ describe('try-on studio', () => {
 });
 
 describe('account and plans', () => {
+  it('starts a new month with fresh credits and moves a cancelled paid plan to Free', async () => {
+    const before = (await User.findOne({ email: 'aanya@example.test' }).lean())!;
+    const resets = await CreditTxn.countDocuments({ user: before._id, kind: 'reset' });
+    const past = new Date(Date.now() - 60_000);
+    await User.updateOne(
+      { _id: before._id },
+      { $set: { 'subscription.plan': 'pro', 'subscription.status': 'cancelled', 'subscription.renewsAt': past, 'credits.allowance': 150, 'credits.used': 40, 'credits.periodEnd': past } },
+    );
+    try {
+      const agent = await signIn('aanya@example.test', 'Shopping2026');
+      const credits = (await agent.get('/api/auth/me')).body.data.credits;
+      expect(credits).toMatchObject({ plan: 'free', status: 'active', allowance: 10, used: 0 });
+      expect(new Date(credits.periodEnd).getTime()).toBeGreaterThan(Date.now());
+      expect(await CreditTxn.countDocuments({ user: before._id, kind: 'reset' })).toBe(resets + 1);
+    } finally {
+      await User.updateOne({ _id: before._id }, { $set: { credits: before.credits, subscription: before.subscription } });
+    }
+  });
+
   it('manages the wishlist, measurements and plan', async () => {
     const agent = await signIn('aanya@example.test', 'Shopping2026');
     const saree = await Dress.findOne({ slug: 'test-saree' });
@@ -429,6 +471,11 @@ describe('admin', () => {
 
     // Removing the AI photo falls back to the new main photo.
     expect((await save(id, { keepImages: [flat.url] })).body.data.tryOn.aiGarmentUrl).toBe(flat.url);
+
+    // A save without sizes keeps the live stock (a sale while the editor was open is not undone).
+    await Dress.updateOne({ _id: id, 'sizes.size': 'S' }, { $inc: { 'sizes.$.stock': -1 } });
+    expect((await save(id, { keepImages: [flat.url], sizes: undefined })).body.data.sizes).toMatchObject([{ size: 'S', stock: 2 }]);
+    expect((await admin.post('/api/admin/dresses').field('data', JSON.stringify({ ...data, sizes: undefined }))).body.errors.sizes).toBeTruthy();
   });
 
   it('switches the engine mode and falls back when a key is missing', async () => {

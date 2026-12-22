@@ -8,6 +8,8 @@ import { ApiError } from '../utils/ApiError';
 interface SessionPayload {
   sub: string;
   role: Role;
+  /** The user's tokenVersion when the token was made; missing in tokens from before it existed. */
+  tv?: number;
 }
 
 function cookieOptions(): CookieOptions {
@@ -20,7 +22,7 @@ function cookieOptions(): CookieOptions {
 }
 
 export function setSessionCookie(res: Response, user: UserDocument): void {
-  const payload: SessionPayload = { sub: user.id as string, role: user.role };
+  const payload: SessionPayload = { sub: user.id as string, role: user.role, tv: user.tokenVersion };
   const token = jwt.sign(payload, env.jwt.secret, {
     expiresIn: env.jwt.expiresIn as SignOptions['expiresIn'],
     algorithm: 'HS256',
@@ -43,7 +45,7 @@ async function loadSessionUser(req: Request): Promise<UserDocument | null> {
   }
   if (!isValidObjectId(payload.sub)) return null;
   const user = await User.findById(payload.sub);
-  if (!user || !user.isActive) return null;
+  if (!user || !user.isActive || (payload.tv ?? 0) !== user.tokenVersion) return null;
   return user;
 }
 

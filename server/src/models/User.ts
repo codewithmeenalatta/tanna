@@ -34,6 +34,8 @@ export interface IUser {
   password: string;
   role: Role;
   isActive: boolean;
+  /** Part of every session token; raising it signs out all sessions (done on a password change). */
+  tokenVersion: number;
   language: Language;
   phone: string;
   lastLoginAt: Date | null;
@@ -89,6 +91,7 @@ const userSchema = new Schema<IUser>(
     password: { type: String, required: true, select: false },
     role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
     isActive: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 0 },
     language: { type: String, enum: ['en', 'hi'], default: 'en' },
     phone: { type: String, trim: true, maxlength: 15, default: '' },
     lastLoginAt: { type: Date, default: null },

@@ -5,6 +5,7 @@ import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from 
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
+import { cropPersonForAi } from '../services/tryon/engine';
 import { classifyFailure, toFailure } from '../services/tryon/failures';
 import { generateWithSpaces, imageUrlFrom, spacesFor } from '../services/tryon/hfSpaces';
 import { renderSmartFit } from '../services/tryon/smartFit';
@@ -150,6 +151,19 @@ describe('AI try-on failures and Spaces', () => {
     expect(gradio.connect).toHaveBeenCalledTimes(1); // the limit is per account, so no other Space is tried
     expect(Date.now() - started).toBeLessThan(5_000);
   }, 10_000);
+
+  it('keeps the head of a tall phone photo when framing it for the AI', async () => {
+    // 9:16 photo with a red band where the head would be.
+    const photo = await sharp({ create: { width: 900, height: 1600, channels: 3, background: '#ffffff' } })
+      .composite([{ input: await sharp({ create: { width: 900, height: 120, channels: 3, background: '#ff0000' } }).png().toBuffer(), top: 0, left: 0 }])
+      .jpeg()
+      .toBuffer();
+    const crop = await cropPersonForAi(photo, null);
+    expect([crop.width, crop.height]).toEqual([768, 1024]);
+    const { data } = await sharp(crop.data).extract({ left: 384, top: 20, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+    expect(data[0]).toBeGreaterThan(200);
+    expect(data[1]).toBeLessThan(60);
+  });
 
   it('finds the image in every Space output shape', () => {
     const file = { url: 'https://x.hf.space/file=a.png', path: 'a.png' };

@@ -39,6 +39,8 @@ const EMPTY = {
   regenerateLayer: false,
 };
 
+const sizeRows = (sizes) => SIZES.filter((s) => sizes[s].on).map((s) => ({ size: s, stock: Number(sizes[s].stock) || 0 }));
+
 function fromDress(d) {
   return {
     name: d.name,
@@ -158,7 +160,8 @@ function ProductEditor({ id }) {
       color: form.color,
       fabric: form.fabric,
       care: form.care,
-      sizes: SIZES.filter((s) => form.sizes[s].on).map((s) => ({ size: s, stock: Number(form.sizes[s].stock) || 0 })),
+      // Sales change stock while the editor is open, so untouched stock is not sent back over them.
+      sizes: !dress || JSON.stringify(sizeRows(form.sizes)) !== JSON.stringify(sizeRows(fromDress(dress).sizes)) ? sizeRows(form.sizes) : undefined,
       tags: form.tags
         .split(',')
         .map((x) => x.trim())

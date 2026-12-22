@@ -7,7 +7,7 @@ import { z } from 'zod';
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 /** Keys whose empty value is meaningful and must not be treated as "unset". */
-const KEEP_EMPTY = new Set(['DNS_SERVERS']);
+const KEEP_EMPTY = new Set(['DNS_SERVERS', 'HF_BACKUP_SPACES']);
 
 const KEYS = [
   'NODE_ENV',

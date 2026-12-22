@@ -36,93 +36,98 @@ export async function createOrder(req: Request, res: Response) {
   const address = body.addressId ? user.addresses.find((a) => String(a._id) === body.addressId) : body.address;
   if (!address) throw ApiError.badRequest('Choose a delivery address.', { addressId: 'Address not found.' });
 
-  const cart = await Cart.findOne({ user: user._id });
-  if (!cart || cart.items.length === 0) throw ApiError.badRequest('Your bag is empty.');
-
-  const dresses = await Dress.find({ _id: { $in: cart.items.map((i) => i.dress) } }).lean();
-  const byId = new Map(dresses.map((d) => [String(d._id), d]));
-
-  const items: IOrderItem[] = [];
-  for (const line of cart.items) {
-    const d = byId.get(String(line.dress));
-    if (!d || d.status !== 'published') throw ApiError.conflict('An item in your bag is no longer available. Remove it to continue.');
-    items.push({
-      dress: d._id as Types.ObjectId,
-      slug: d.slug,
-      name: d.name,
-      image: d.images[0]?.url ?? '',
-      size: line.size,
-      qty: line.qty,
-      unitPrice: d.price,
-      mrp: d.mrp,
-    });
-  }
-
-  // Reserve stock item by item; undo everything if any size has run out.
-  const reserved: IOrderItem[] = [];
-  for (const item of items) {
-    const result = await Dress.updateOne(
-      { _id: item.dress, status: 'published', sizes: { $elemMatch: { size: item.size, stock: { $gte: item.qty } } } },
-      { $inc: { 'sizes.$.stock': -item.qty, 'stats.sold': item.qty } },
-    );
-    if (result.modifiedCount !== 1) {
-      await restock(reserved);
-      throw ApiError.conflict(`Only a few pieces of ${item.name} in size ${item.size} are left. Lower the quantity or pick another size.`);
-    }
-    reserved.push(item);
-  }
-
-  const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
-  const shipping = shippingFor(subtotal);
-  const paid = body.paymentMethod !== 'cod';
-  const now = new Date();
+  // Take the bag in one step, so a double submit cannot turn the same bag into two orders.
+  const cart = await Cart.findOneAndUpdate({ user: user._id, 'items.0': { $exists: true } }, { $set: { items: [] } });
+  if (!cart) throw ApiError.badRequest('Your bag is empty.');
 
   let order: OrderDocument | null = null;
-  for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
-    try {
-      order = await Order.create({
-        number: orderNumber(),
-        user: user._id,
-        items,
-        address: {
-          fullName: address.fullName,
-          phone: address.phone,
-          line1: address.line1,
-          line2: address.line2 ?? '',
-          city: address.city,
-          state: address.state,
-          pincode: address.pincode,
-        },
-        subtotal,
-        shipping,
-        discount: 0,
-        total: subtotal + shipping,
-        payment: {
-          method: body.paymentMethod,
-          status: paid ? 'paid' : 'pending',
-          // Payments are simulated in this build: no card or UPI details are collected.
-          reference: paid ? `TEST-${body.paymentMethod.toUpperCase()}-${randomId(4).toUpperCase()}` : '',
-        },
-        status: 'placed',
-        timeline: [{ status: 'placed', at: now, note: paid ? 'Payment received (test mode).' : 'Cash on delivery.' }],
-        expectedBy: new Date(now.getTime() + 5 * 86_400_000),
+  try {
+    const dresses = await Dress.find({ _id: { $in: cart.items.map((i) => i.dress) } }).lean();
+    const byId = new Map(dresses.map((d) => [String(d._id), d]));
+
+    const items: IOrderItem[] = [];
+    for (const line of cart.items) {
+      const d = byId.get(String(line.dress));
+      if (!d || d.status !== 'published') throw ApiError.conflict('An item in your bag is no longer available. Remove it to continue.');
+      items.push({
+        dress: d._id as Types.ObjectId,
+        slug: d.slug,
+        name: d.name,
+        image: d.images[0]?.url ?? '',
+        size: line.size,
+        qty: line.qty,
+        unitPrice: d.price,
+        mrp: d.mrp,
       });
-    } catch (err) {
-      if ((err as { code?: number }).code !== 11000 || attempt === 2) {
+    }
+
+    // Reserve stock item by item; undo everything if any size has run out.
+    const reserved: IOrderItem[] = [];
+    for (const item of items) {
+      const result = await Dress.updateOne(
+        { _id: item.dress, status: 'published', sizes: { $elemMatch: { size: item.size, stock: { $gte: item.qty } } } },
+        { $inc: { 'sizes.$.stock': -item.qty, 'stats.sold': item.qty } },
+      );
+      if (result.modifiedCount !== 1) {
         await restock(reserved);
-        throw err;
+        throw ApiError.conflict(`Only a few pieces of ${item.name} in size ${item.size} are left. Lower the quantity or pick another size.`);
+      }
+      reserved.push(item);
+    }
+
+    const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
+    const shipping = shippingFor(subtotal);
+    const paid = body.paymentMethod !== 'cod';
+    const now = new Date();
+
+    for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
+      try {
+        order = await Order.create({
+          number: orderNumber(),
+          user: user._id,
+          items,
+          address: {
+            fullName: address.fullName,
+            phone: address.phone,
+            line1: address.line1,
+            line2: address.line2 ?? '',
+            city: address.city,
+            state: address.state,
+            pincode: address.pincode,
+          },
+          subtotal,
+          shipping,
+          discount: 0,
+          total: subtotal + shipping,
+          payment: {
+            method: body.paymentMethod,
+            status: paid ? 'paid' : 'pending',
+            // Payments are simulated in this build: no card or UPI details are collected.
+            reference: paid ? `TEST-${body.paymentMethod.toUpperCase()}-${randomId(4).toUpperCase()}` : '',
+          },
+          status: 'placed',
+          timeline: [{ status: 'placed', at: now, note: paid ? 'Payment received (test mode).' : 'Cash on delivery.' }],
+          expectedBy: new Date(now.getTime() + 5 * 86_400_000),
+        });
+      } catch (err) {
+        if ((err as { code?: number }).code !== 11000 || attempt === 2) {
+          await restock(reserved);
+          throw err;
+        }
       }
     }
+  } catch (err) {
+    // Put the bag back; nothing was ordered.
+    await Cart.updateOne({ user: user._id }, { $push: { items: { $each: cart.items } } });
+    throw err;
   }
 
   // Save a typed-in address to the account so it is there next time.
-  if (!body.addressId && body.address) {
+  if (!body.addressId && body.address && user.addresses.length < 8) {
     const isFirst = user.addresses.length === 0;
     user.addresses.push({ ...body.address, isDefault: isFirst || body.address.isDefault } as (typeof user.addresses)[number]);
     await user.save();
   }
-  cart.items = [];
-  await cart.save();
 
   return created(res, order, 'Order placed.');
 }

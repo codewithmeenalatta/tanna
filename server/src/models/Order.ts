@@ -95,7 +95,8 @@ const orderSchema = new Schema<IOrder>(
     ],
     expectedBy: { type: Date, required: true },
   },
-  { timestamps: true },
+  // A save from a stale copy fails, so two cancellations cannot both put the stock back.
+  { timestamps: true, optimisticConcurrency: true },
 );
 
 orderSchema.index({ user: 1, createdAt: -1 });

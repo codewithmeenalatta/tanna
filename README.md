@@ -154,6 +154,7 @@ Set it only if you want a different version.
 - **Repeats are free.** Trying the same photo on the same outfit again returns the earlier
   result at once, without a new render or a credit.
 - **Change the order.** Set `HF_SPACE` and `HF_BACKUP_SPACES` (comma-separated) in `server/.env`.
+  `HF_BACKUP_SPACES=` with nothing after it turns the backups off.
 - **Daily limit.** `HF_TOKEN` is needed in practice. A free Hugging Face account gets a few minutes
   of shared GPU time and a limited number of runs a day; Pro raises both. When either runs out,
   every Space refuses at once ("exceeded your ZeroGPU runs limit") until it resets, and the studio

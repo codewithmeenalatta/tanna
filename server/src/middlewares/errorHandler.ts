@@ -43,6 +43,10 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next
     res.status(400).json({ success: false, message: 'Check the highlighted fields.', errors });
     return;
   }
+  if (err instanceof mongoose.Error.VersionError) {
+    res.status(409).json({ success: false, message: 'This was changed at the same moment by someone else. Reload and try again.' });
+    return;
+  }
   if (err instanceof mongoose.Error.CastError) {
     res.status(400).json({ success: false, message: `Invalid value for ${err.path}.` });
     return;
