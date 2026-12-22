@@ -14,7 +14,7 @@ import { creditSummary, logCredit } from '../services/credits';
 import { engineStatus, updateEngineSettings } from '../services/tryon/engine';
 import { ApiError } from '../utils/ApiError';
 import { ok } from '../utils/respond';
-import { escapeRegex } from '../utils/text';
+import { day, dayTime, escapeRegex } from '../utils/text';
 import type {
   adminOrderListQuery,
   adminUserListQuery,
@@ -73,6 +73,44 @@ export async function adminListOrders(_req: Request, res: Response) {
     counts: Object.fromEntries(counts.map((c) => [c._id, c.count])),
     nextStatus: NEXT_STATUS,
   });
+}
+
+/** One spreadsheet cell: quoted when needed, and never read as a formula (shopper text could start with "="). */
+export function csvCell(value: unknown): string {
+  let text = value == null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+const CSV_COLUMNS = ['Order ID', 'Placed (IST)', 'Status', 'Customer', 'Email', 'Phone', 'City', 'State', 'PIN code', 'Items', 'Quantity', 'Subtotal', 'Shipping', 'Total', 'Payment method', 'Payment status', 'Courier', 'Tracking number', 'Expected delivery'];
+
+/** Every order as a CSV file for Excel or Google Sheets (UTF-8 with a BOM, so ₹ and Hindi names show). */
+export async function exportOrdersCsv(_req: Request, res: Response) {
+  // shortcut: builds the whole file in memory; stream it with a cursor once there are ~50,000 orders.
+  const orders = await Order.find({}).sort({ createdAt: -1 }).populate<{ user: { email: string } | null }>('user', 'email').lean();
+  const rows = orders.map((o) => [
+    o.number,
+    dayTime(o.createdAt),
+    o.status,
+    o.address.fullName,
+    o.user?.email ?? '',
+    o.address.phone,
+    o.address.city,
+    o.address.state,
+    o.address.pincode,
+    o.items.map((i) => `${i.name} (${i.size}) x${i.qty}`).join('; '),
+    o.items.reduce((n, i) => n + i.qty, 0),
+    o.subtotal,
+    o.shipping,
+    o.total,
+    o.payment.method,
+    o.payment.status,
+    o.courierName,
+    o.trackingNumber,
+    day(o.expectedBy),
+  ]);
+  const csv = `\uFEFF${[CSV_COLUMNS, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  res.type('text/csv; charset=utf-8').attachment(`taana-orders-${new Date().toISOString().slice(0, 10)}.csv`).send(csv);
 }
 
 export async function adminUpdateOrderStatus(req: Request, res: Response) {

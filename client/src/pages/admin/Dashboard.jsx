@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApi, useTitle } from '../../lib/useApi';
-import { assetUrl } from '../../lib/api';
+import { apiUrl, assetUrl } from '../../lib/api';
 import { formatDate, formatINR, formatNumber } from '../../lib/format';
 import { ErrorState, Spinner } from '../../components/ui';
 import { AdminHeader, CHART, Card, FilterTabs, ORDER_STATUS_TONE, Pill, TableShell, td, th } from './adminUi';
@@ -28,7 +29,7 @@ function Kpi({ label, value, children }) {
   );
 }
 
-function ChartTooltip({ active, payload, label, lang, money }) {
+function ChartTooltip({ active, payload, label, lang, money, ordersLabel }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-lg border border-line bg-ivory px-3 py-2 text-sm shadow-sm">
@@ -40,6 +41,12 @@ function ChartTooltip({ active, payload, label, lang, money }) {
           <span className="ml-auto pl-4 font-medium tabular-nums">{money ? formatINR(p.value) : formatNumber(p.value)}</span>
         </p>
       ))}
+      {ordersLabel ? (
+        <p className="flex text-taupe">
+          {ordersLabel}
+          <span className="ml-auto pl-4 tabular-nums">{formatNumber(payload[0].payload.orders)}</span>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -112,11 +119,43 @@ function BarList({ rows }) {
   );
 }
 
+/** Cash on delivery against online payments: one bar split by revenue, with each side's numbers. */
+function PaymentSplit({ payments }) {
+  const { t } = useTranslation();
+  const sides = [
+    { key: 'cod', label: t('admin.overview.cod'), color: CHART.photo, ...payments.cod },
+    { key: 'online', label: t('admin.overview.online'), color: CHART.live, ...payments.online },
+  ];
+  const total = sides[0].revenue + sides[1].revenue;
+  if (!total) return <p className="text-sm text-taupe">{t('admin.overview.empty')}</p>;
+  return (
+    <div>
+      <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+        {sides.map((s) => (s.revenue ? <div key={s.key} style={{ width: `${(s.revenue / total) * 100}%`, background: s.color }} /> : null))}
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-4">
+        {sides.map((s) => (
+          <div key={s.key}>
+            <dt className="flex items-center gap-2 text-sm text-taupe">
+              <span className="size-2.5 rounded-sm" style={{ background: s.color }} aria-hidden />
+              {s.label}
+            </dt>
+            <dd className="mt-1 font-display text-xl tabular-nums">{formatINR(s.revenue)}</dd>
+            <dd className="text-sm text-taupe">
+              {t('admin.overview.share', { pct: Math.round((s.revenue / total) * 100) })}, {t('admin.overview.orderCount', { count: s.orders })}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   useTitle(t('admin.overview.title'));
-  const [range, setRange] = useState(30);
+  const [range, setRange] = useState(7);
   const { data, error, loading, reload } = useApi('/admin/analytics', { range });
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
@@ -133,13 +172,17 @@ export default function Dashboard() {
           onChange={setRange}
           options={RANGES.map((r) => ({ value: r, label: t('admin.overview.range', { days: r }) }))}
         />
+        <a href={apiUrl('/admin/orders/export.csv')} download className="btn btn-outline">
+          <Download className="size-4" aria-hidden />
+          {t('admin.overview.exportCsv')}
+        </a>
       </AdminHeader>
 
       {loading && !data ? (
         <Spinner />
       ) : (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Kpi label={t('admin.overview.revenue')} value={formatINR(tot.revenue)}>
               <Delta now={tot.revenue} prev={tot.revenuePrev} days={range} />
             </Kpi>
@@ -152,6 +195,10 @@ export default function Dashboard() {
             <Kpi label={t('admin.overview.aov')} value={formatINR(tot.avgOrderValue)} />
             <Kpi label={t('admin.overview.newUsers')} value={formatNumber(tot.newUsers)} />
             <Kpi label={t('admin.overview.paidPlans')} value={formatNumber(tot.activePaidPlans)} />
+            <Kpi label={t('admin.overview.successRate')} value={data.tryOnHealth.successRate === null ? '–' : `${data.tryOnHealth.successRate}%`}>
+              <p className="mt-1 text-xs text-taupe">{t('admin.overview.successDetail', { done: data.tryOnHealth.done, failed: data.tryOnHealth.failed })}</p>
+            </Kpi>
+            <Kpi label={t('admin.overview.activeUsers')} value={formatNumber(data.tryOnHealth.activeUsers)} />
           </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
@@ -197,12 +244,64 @@ export default function Dashboard() {
                       axisLine={false}
                       tickLine={false}
                     />
-                    <Tooltip content={<ChartTooltip lang={lang} money />} cursor={{ fill: 'rgba(34,30,27,0.05)' }} />
+                    <Tooltip content={<ChartTooltip lang={lang} money ordersLabel={t('admin.overview.orders')} />} cursor={{ fill: 'rgba(34,30,27,0.05)' }} />
                     <Bar dataKey="revenue" name={t('admin.overview.revenue')} fill={CHART.live} radius={[4, 4, 0, 0]} maxBarSize={28} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
               <DataTable lang={lang} rows={data.series} columns={[{ key: 'revenue', label: t('admin.overview.revenue'), money: true }, { key: 'orders', label: t('admin.overview.orders') }]} />
+            </Card>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Card title={t('admin.overview.payments')}>
+              <PaymentSplit payments={data.payments} />
+            </Card>
+            <Card title={t('admin.overview.topSelling')}>
+              {data.topSelling.length ? (
+                <ol className="space-y-3">
+                  {data.topSelling.map((d) => (
+                    <li key={d.id} className="flex items-center gap-3">
+                      <img src={assetUrl(d.image)} alt="" className="h-12 w-9 shrink-0 rounded-t-[999px] rounded-b object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <Link to={`/product/${d.slug}`} className="block truncate text-sm hover:underline">
+                          {d.name}
+                        </Link>
+                        <p className="text-xs tabular-nums text-taupe">{formatINR(d.revenue)}</p>
+                      </div>
+                      <span className="shrink-0 text-sm tabular-nums text-taupe">{t('admin.overview.sold', { count: d.sold })}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-taupe">{t('admin.overview.empty')}</p>
+              )}
+            </Card>
+            <Card title={t('admin.overview.lowStock')}>
+              <p className="-mt-1 mb-3 text-sm text-taupe">{t('admin.overview.lowStockHint', { n: data.lowStockThreshold })}</p>
+              {data.lowStock.length ? (
+                <ul className="space-y-3">
+                  {data.lowStock.map((d) => (
+                    <li key={d.id} className="flex items-center gap-3">
+                      <img src={assetUrl(d.image)} alt="" className="h-12 w-9 shrink-0 rounded-t-[999px] rounded-b object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <Link to={`/admin/products/${d.id}`} className="block truncate text-sm hover:underline">
+                          {d.name}
+                        </Link>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {d.sizes.map((s) => (
+                            <Pill key={s.size} tone={s.stock === 0 ? 'sindoor' : 'gold'}>
+                              {s.stock === 0 ? t('admin.overview.soldOut', { size: s.size }) : t('admin.overview.left', { size: s.size, count: s.stock })}
+                            </Pill>
+                          ))}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-taupe">{t('admin.overview.stocked')}</p>
+              )}
             </Card>
           </div>
 

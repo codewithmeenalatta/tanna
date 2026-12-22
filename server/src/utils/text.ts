@@ -30,3 +30,9 @@ export function retailRound(rupees: number): number {
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
+
+const IST = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' } as const;
+/** "27 Dec 2026" and "22 Dec 2026, 4:10 PM", in India time. */
+export const day = (d: Date) => new Date(d).toLocaleDateString('en-IN', IST);
+export const dayTime = (d: Date) =>
+  new Date(d).toLocaleString('en-IN', { ...IST, hour: 'numeric', minute: '2-digit' }).replace(/\b([ap])m\b/, (m) => m.toUpperCase());

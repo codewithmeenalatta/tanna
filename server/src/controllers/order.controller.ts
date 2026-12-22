@@ -15,7 +15,7 @@ import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
 import { randomId } from '../utils/text';
 import type { orderCreateSchema } from '../validators/schemas';
-import { deliveryDays, shipByDate, shippingFor } from './cart.controller';
+import { deliveryDays, SHIP_FROM_CITY, shipByDate, shippingFor } from './cart.controller';
 
 const CANCELLABLE: OrderStatus[] = ['placed', 'confirmed'];
 const INVOICED: OrderStatus[] = ['confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
@@ -35,7 +35,7 @@ export async function restock(items: Pick<IOrderItem, 'dress' | 'size' | 'qty'>[
   );
 }
 
-const FULFILMENT_CENTRE = 'Taana Fulfilment Centre, Mumbai';
+const FULFILMENT_CENTRE = `Taana Fulfilment Centre, ${SHIP_FROM_CITY}`;
 
 /** Where each step happens and what it says, when the admin leaves those fields empty. */
 const STOPS: Partial<Record<OrderStatus, { location: string; note: string }>> = {

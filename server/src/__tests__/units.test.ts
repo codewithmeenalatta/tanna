@@ -5,7 +5,8 @@ import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from 
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
 import { setupSummary } from '../config/env';
 import { gstBreakup, gstRate } from '../services/invoice';
-import { shipByDate } from '../controllers/cart.controller';
+import { csvCell } from '../controllers/admin.ops.controller';
+import { cityOf, shipByDate } from '../controllers/cart.controller';
 import { orderEmail, otpEmail } from '../services/mailer';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
@@ -147,6 +148,27 @@ describe('order emails and setup line', () => {
     }
     expect(text).not.toContain('Ships by'); // already shipped
     expect(orderEmail({ ...shipped, status: 'delivered' }, 'A').text).not.toContain('Expected delivery');
+  });
+
+  it('finds the warehouse city in the seller address for the tracking steps', () => {
+    expect(cityOf('Taana Fashions, 14 MI Road, Jaipur, Rajasthan 302001', 'Rajasthan')).toBe('Jaipur');
+    expect(cityOf('14 MI Road, Jaipur - 302001, Rajasthan, India', 'Rajasthan')).toBe('Jaipur');
+    expect(cityOf('Plot 5, Sitapura, Jaipur, Rajasthan, 302022', 'Rajasthan')).toBe('Jaipur');
+    expect(cityOf('Unit 3, Bhiwandi 421302', 'Maharashtra')).toBe('Bhiwandi');
+    expect(cityOf('', 'Maharashtra')).toBe('');
+    expect(cityOf('No PIN code here, Jaipur', 'Rajasthan')).toBe('');
+  });
+
+  it('writes CSV cells that stay in their column and never run as formulas', () => {
+    expect(csvCell('Pune')).toBe('Pune');
+    expect(csvCell(8679)).toBe('8679');
+    expect(csvCell(null)).toBe('');
+    expect(csvCell('Flat 302, Lotus')).toBe('"Flat 302, Lotus"');
+    expect(csvCell('The "Chandni" set')).toBe('"The ""Chandni"" set"');
+    expect(csvCell('line one\nline two')).toBe('"line one\nline two"');
+    expect(csvCell('=HYPERLINK("http://x")')).toBe(`"'=HYPERLINK(""http://x"")"`);
+    expect(csvCell('+91 98230')).toBe("'+91 98230");
+    expect(csvCell('@sum')).toBe("'@sum");
   });
 
   it('ships orders placed before 2 PM India time the next day, later ones the day after', () => {

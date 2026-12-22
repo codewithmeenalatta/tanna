@@ -148,7 +148,12 @@ afterAll(async () => {
 
 describe('health and auth', () => {
   it('reports health and treats guests as signed out without a 401', async () => {
-    expect((await request(app).get('/api/health')).body.data.database).toBe('connected');
+    const health = await request(app).get('/api/health');
+    expect(health.status).toBe(200);
+    expect(health.body.data).toMatchObject({ status: 'ok', db: 'connected' });
+    expect(Object.keys(health.body.data).sort()).toEqual(['db', 'status', 'timestamp', 'uptime']); // nothing private
+    expect(Number.isInteger(health.body.data.uptime)).toBe(true);
+    expect(Math.abs(Date.parse(health.body.data.timestamp) - Date.now())).toBeLessThan(5000);
     const me = await request(app).get('/api/auth/me');
     expect(me.status).toBe(200);
     expect(me.body.data).toBeNull();
@@ -731,6 +736,53 @@ describe('admin', () => {
     expect(mail.orders.filter((m) => m.startsWith(placed.number))).toEqual(
       ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'].map((s) => `${placed.number} ${s}`),
     );
+  });
+
+  it('reports store analytics to admins only, leaving cancelled orders out of revenue', async () => {
+    const shopper = await signIn('aanya@example.test', 'Shopping2026');
+    expect((await request(app).get('/api/admin/analytics')).status).toBe(401);
+    expect((await shopper.get('/api/admin/analytics')).status).toBe(403);
+    expect((await shopper.get('/api/admin/orders/export.csv')).status).toBe(403);
+
+    const admin = await signIn(ADMIN.email, ADMIN.password);
+    const res = await admin.get('/api/admin/analytics?range=7');
+    expect(res.status).toBe(200);
+    const a = res.body.data;
+    // Worked out here straight from the orders, independently of the aggregation.
+    const all = await Order.find({}).lean();
+    const kept = all.filter((o) => o.status !== 'cancelled');
+    const sum = (list: typeof all) => list.reduce((n, o) => n + o.total, 0);
+    expect(all.some((o) => o.status === 'cancelled')).toBe(true);
+    expect(a.totals.revenue).toBe(sum(kept));
+    expect(a.totals.revenue).toBeLessThan(sum(all));
+    expect(a.totals.orders).toBe(kept.length);
+    expect(a.totals.avgOrderValue).toBe(Math.round(sum(kept) / kept.length));
+    const cod = kept.filter((o) => o.payment.method === 'cod');
+    expect(a.payments.cod).toEqual({ revenue: sum(cod), orders: cod.length });
+    expect(a.payments.online.revenue + a.payments.cod.revenue).toBe(a.totals.revenue);
+    // Seven India-time days, today last, adding up to the same revenue.
+    expect(a.series).toHaveLength(7);
+    expect(a.series.at(-1).day).toBe(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+    expect(a.series.reduce((n: number, d: { revenue: number }) => n + d.revenue, 0)).toBe(a.totals.revenue);
+    const byStatus = Object.fromEntries(a.ordersByStatus.map((s: { status: string; count: number }) => [s.status, s.count]));
+    expect(byStatus.cancelled).toBe(all.length - kept.length);
+
+    const sold = kept.flatMap((o) => o.items).filter((i) => i.slug === 'test-midi').reduce((n, i) => n + i.qty, 0);
+    expect(a.topSelling.find((p: { slug: string }) => p.slug === 'test-midi')?.sold).toBe(sold);
+    const saree = a.lowStock.find((p: { slug: string }) => p.slug === 'test-saree');
+    expect(saree.sizes.every((s: { stock: number }) => s.stock <= a.lowStockThreshold)).toBe(true);
+    expect(a.lowStock.some((p: { slug: string }) => p.slug === 'test-draft')).toBe(false); // drafts are not on sale
+    expect(a.tryOnHealth).toMatchObject({ done: expect.any(Number), failed: expect.any(Number), activeUsers: expect.any(Number) });
+
+    const csv = await admin.get('/api/admin/orders/export.csv');
+    expect(csv.status).toBe(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.headers['content-disposition']).toMatch(/attachment; filename="?taana-orders-\d{4}-\d{2}-\d{2}\.csv"?$/);
+    expect(csv.text.startsWith('\uFEFF')).toBe(true); // so Excel reads ₹ and Hindi names as UTF-8
+    const lines = csv.text.slice(1).trim().split('\r\n');
+    expect(lines[0]).toMatch(/^Order ID,Placed \(IST\),Status,Customer,Email/);
+    expect(lines).toHaveLength(all.length + 1);
+    expect(csv.text).toContain(all[0].number);
   });
 
   it('lets admins choose which product photo the AI try-on drapes', async () => {

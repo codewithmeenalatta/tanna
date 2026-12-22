@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 *.log
+logs/
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 

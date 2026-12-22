@@ -12,8 +12,19 @@ import type { cartAddSchema, cartMergeSchema, cartUpdateSchema } from '../valida
 
 const MAX_LINES = 30;
 const DAY_MS = 86_400_000;
-// The warehouse PIN code is read from SELLER_ADDRESS; Mumbai when it has none.
+/** The city of an address, from the words around its PIN code: "14 MI Road, Jaipur, Rajasthan 302001" gives "Jaipur". */
+export function cityOf(address: string, state: string): string {
+  const parts = address.split(',');
+  const cleaned = parts.map((p) => p.replace(/\b[1-9]\d{5}\b|\bindia\b/gi, '').trim().replace(/^[-–\s]+|[-–\s]+$/g, ''));
+  for (let i = parts.findIndex((p) => /\b[1-9]\d{5}\b/.test(p)); i >= 0; i -= 1) {
+    if (cleaned[i] && cleaned[i].toLowerCase() !== state.toLowerCase()) return cleaned[i];
+  }
+  return '';
+}
+
+// The warehouse PIN code and city are read from SELLER_ADDRESS (the invoice's address); Mumbai when it has none.
 const SHIP_FROM = env.seller.address.match(/\b[1-9]\d{5}\b/)?.[0] ?? '400001';
+export const SHIP_FROM_CITY = cityOf(env.seller.address, env.seller.state) || 'Mumbai';
 
 /**
  * Days from order to doorstep: 3 in the warehouse's own district, 4 in its postal zone, 6 elsewhere.

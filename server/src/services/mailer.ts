@@ -3,6 +3,7 @@ import { env } from '../config/env';
 import type { IOrder } from '../models/Order';
 import { User, type OtpPurpose } from '../models/User';
 import { ApiError } from '../utils/ApiError';
+import { day, dayTime } from '../utils/text';
 
 const transport = env.smtp.host
   ? nodemailer.createTransport({
@@ -94,11 +95,6 @@ const ORDER_NEWS: Record<IOrder['status'], { subject: string; title: string; lin
 };
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-const IST = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' } as const;
-/** "27 Dec 2026" and "22 Dec 2026, 4:10 PM", in India time. */
-export const day = (d: Date) => new Date(d).toLocaleDateString('en-IN', IST);
-export const dayTime = (d: Date) =>
-  new Date(d).toLocaleString('en-IN', { ...IST, hour: 'numeric', minute: '2-digit' }).replace(/\b([ap])m\b/, (m) => m.toUpperCase());
 
 type EmailedOrder = Pick<
   IOrder,

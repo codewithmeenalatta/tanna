@@ -4,6 +4,8 @@ import { TryOnLook } from '../models/TryOnLook';
 import { User } from '../models/User';
 
 const TZ = 'Asia/Kolkata';
+/** A size with this many pieces or fewer shows in the low-stock alerts. */
+export const LOW_STOCK = 3;
 
 function dayKey(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -37,6 +39,11 @@ export async function analyticsOverview(days: number) {
     planMix,
     recentOrders,
     catalogCounts,
+    paymentSplit,
+    tryOnOutcomes,
+    tryOnUsers,
+    topSelling,
+    lowStock,
   ] = await Promise.all([
     User.countDocuments({}),
     User.countDocuments({ createdAt: { $gte: since } }),
@@ -74,6 +81,46 @@ export async function analyticsOverview(days: number) {
     User.aggregate<{ _id: string; count: number }>([{ $group: { _id: '$subscription.plan', count: { $sum: 1 } } }]),
     Order.find({}).sort({ createdAt: -1 }).limit(6).populate('user', 'name email').lean(),
     Dress.aggregate<{ _id: string; count: number }>([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Order.aggregate<{ _id: 'cod' | 'online'; revenue: number; orders: number }>([
+      { $match: revenueMatch },
+      { $group: { _id: { $cond: [{ $eq: ['$payment.method', 'cod'] }, 'cod', 'online'] }, revenue: { $sum: '$total' }, orders: { $sum: 1 } } },
+    ]),
+    TryOnLook.aggregate<{ _id: string; count: number }>([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    TryOnLook.aggregate<{ users: number }>([
+      { $match: { createdAt: { $gte: since }, status: 'done', user: { $ne: null } } },
+      { $group: { _id: '$user' } },
+      { $count: 'users' },
+    ]),
+    Order.aggregate<{ _id: unknown; name: string; slug: string; image: string; sold: number; revenue: number }>([
+      { $match: revenueMatch },
+      { $unwind: '$items' },
+      {
+        $group: {
+          _id: '$items.dress',
+          name: { $first: '$items.name' },
+          slug: { $first: '$items.slug' },
+          image: { $first: '$items.image' },
+          sold: { $sum: '$items.qty' },
+          revenue: { $sum: { $multiply: ['$items.qty', '$items.unitPrice'] } },
+        },
+      },
+      { $sort: { sold: -1, revenue: -1 } },
+      { $limit: 5 },
+    ]),
+    Dress.aggregate<{ _id: unknown; name: string; slug: string; image?: string; sizes: { size: string; stock: number }[] }>([
+      { $match: { status: 'published', 'sizes.stock': { $lte: LOW_STOCK } } },
+      {
+        $project: {
+          name: 1,
+          slug: 1,
+          image: { $arrayElemAt: ['$images.url', 0] },
+          sizes: { $filter: { input: '$sizes', cond: { $lte: ['$$this.stock', LOW_STOCK] } } },
+        },
+      },
+      { $addFields: { minStock: { $min: '$sizes.stock' } } },
+      { $sort: { minStock: 1, name: 1 } },
+      { $limit: 8 },
+    ]),
   ]);
 
   const dressIds = topTried.map((t) => t._id);
@@ -92,6 +139,12 @@ export async function analyticsOverview(days: number) {
 
   const revenue = revenueAgg[0]?.revenue ?? 0;
   const orders = revenueAgg[0]?.orders ?? 0;
+  const split = (key: 'cod' | 'online') => {
+    const row = paymentSplit.find((p) => p._id === key);
+    return { revenue: row?.revenue ?? 0, orders: row?.orders ?? 0 };
+  };
+  const outcome = (status: string) => tryOnOutcomes.find((o) => o._id === status)?.count ?? 0;
+  const [done, failed] = [outcome('done'), outcome('failed')];
 
   return {
     rangeDays: days,
@@ -125,5 +178,11 @@ export async function analyticsOverview(days: number) {
     planMix: planMix.map((p) => ({ plan: p._id, count: p.count })),
     catalog: catalogCounts.map((c) => ({ status: c._id, count: c.count })),
     recentOrders,
+    payments: { cod: split('cod'), online: split('online') },
+    /** Finished try-ons against failed ones; still-running ones count in neither. */
+    tryOnHealth: { done, failed, successRate: done + failed ? Math.round((done / (done + failed)) * 100) : null, activeUsers: tryOnUsers[0]?.users ?? 0 },
+    topSelling: topSelling.map(({ _id, ...p }) => ({ id: String(_id), ...p })),
+    lowStock: lowStock.map((d) => ({ id: String(d._id), name: d.name, slug: d.slug, image: d.image ?? '', sizes: d.sizes })),
+    lowStockThreshold: LOW_STOCK,
   };
 }

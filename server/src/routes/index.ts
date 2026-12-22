@@ -18,8 +18,13 @@ import * as s from '../validators/schemas';
 
 export const api = Router();
 
+// For Render's health check and uptime monitors: 503 while the database is down, and nothing private.
 api.get('/health', (_req, res) => {
-  res.json({ success: true, data: { status: 'ok', database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected', uptime: Math.round(process.uptime()) } });
+  const up = mongoose.connection.readyState === 1;
+  res.status(up ? 200 : 503).json({
+    success: up,
+    data: { status: up ? 'ok' : 'degraded', db: up ? 'connected' : 'disconnected', uptime: Math.round(process.uptime()), timestamp: new Date().toISOString() },
+  });
 });
 
 /* Auth */
@@ -109,6 +114,7 @@ admin.get('/sync/runs/:id', adminCatalog.getSyncRun);
 admin.post('/sync/publish', adminCatalog.publishImported);
 
 admin.get('/orders', validateQuery(s.adminOrderListQuery), adminOps.adminListOrders);
+admin.get('/orders/export.csv', adminOps.exportOrdersCsv);
 admin.patch('/orders/:id/status', validateBody(s.orderStatusSchema), adminOps.adminUpdateOrderStatus);
 
 admin.get('/users', validateQuery(s.adminUserListQuery), adminOps.adminListUsers);
