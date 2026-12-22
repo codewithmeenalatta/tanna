@@ -193,15 +193,19 @@ function rejectAfter(ms: number, message: string, onTimeout?: () => void): { pro
 
 const CONNECT_TIMEOUT_MS = 45_000;
 
-async function runSpace(
+/** One call to a Space endpoint whose first output is an image. */
+export interface SpaceCall {
+  endpoint: string;
+  payload: Record<string, unknown>;
+}
+
+export async function runSpace(
   space: string,
-  input: SpaceInput,
+  call: SpaceCall,
   attempt: number,
   limitMs: number,
   onProgress: (p: SpaceProgress) => void,
 ): Promise<Buffer> {
-  const adapter = adapterFor(space);
-  const kind = idmCategory(input.type);
   const mod = (await import('@gradio/client')) as unknown as GradioModule;
   const token = env.tryOn.hfToken.startsWith('hf_') ? (env.tryOn.hfToken as `hf_${string}`) : undefined;
   const base: SpaceProgress = { phase: 'connecting', model: space, attempt, queuePosition: null, queueSize: null, etaSec: null };
@@ -221,12 +225,7 @@ async function runSpace(
   });
   try {
     const work = (async (): Promise<Buffer> => {
-      job = client.submit(adapter.endpoint, adapter.payload({
-        person: new Blob([new Uint8Array(input.personJpeg)], { type: 'image/jpeg' }),
-        garment: new Blob([new Uint8Array(input.garmentJpeg)], { type: 'image/jpeg' }),
-        kind,
-        description: input.garmentDescription,
-      }));
+      job = client.submit(call.endpoint, call.payload);
       // Not for-await: leaving that loop early calls the client's return(), which never settles in
       // @gradio/client 1.x once the Space has sent its last event, so an instant quota error used to
       // hang until the time limit.
@@ -282,7 +281,16 @@ export async function generateWithSpaces(input: SpaceInput, onProgress: (p: Spac
     const remaining = deadline - Date.now();
     if (remaining < 20_000) break;
     try {
-      const image = await runSpace(space, input, index + 1, Math.min(env.tryOn.hfSpaceTimeoutMs, remaining), onProgress);
+      const call: SpaceCall = {
+        endpoint: adapterFor(space).endpoint,
+        payload: adapterFor(space).payload({
+          person: new Blob([new Uint8Array(input.personJpeg)], { type: 'image/jpeg' }),
+          garment: new Blob([new Uint8Array(input.garmentJpeg)], { type: 'image/jpeg' }),
+          kind: idmCategory(input.type),
+          description: input.garmentDescription,
+        }),
+      };
+      const image = await runSpace(space, call, index + 1, Math.min(env.tryOn.hfSpaceTimeoutMs, remaining), onProgress);
       return { image, model: space, usedBackup: index > 0 };
     } catch (err) {
       const failure = toFailure(err, space);

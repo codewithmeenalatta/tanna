@@ -15,9 +15,16 @@ the webcam or on an uploaded photo. It comes with a shopper account area and an 
     and other models on Hugging Face, FASHN AI or Replicate; the built-in Smart Pose-Fit when no
     AI engine is set up). The result shows in full, with a Compare button for a before/after
     slider, plus save, download and share.
+  - Photo check: the studio finds the person in the uploaded photo and warns about group photos or
+    photos it cannot read. A waist-up photo with an outfit that reaches below the waist gets a
+    notice before any credit is spent: upload a full-body photo, switch to a top or blazer, or turn
+    on **Extend half photo to full body (beta)**. That option has a Hugging Face Space
+    (`multimodalart/flux-fill-outpaint`) paint the legs and feet first (2-minute limit), then runs
+    the normal try-on. If either step fails, the credit comes back.
 - **Plans:** Free (10 photo try-ons a month), Pro Stylist (₹499, 150) and Brand Studio (₹2,999,
   2,000). The live camera is always free and unlimited.
-- **Account:** profile and measurements, addresses, orders, try-on gallery, plan and credits.
+- **Account:** profile and measurements, addresses, orders with a tracking timeline and a GST
+  invoice PDF, try-on gallery (deleting a look also deletes your photo), plan and credits.
 - **Admin** (`/admin`):
   - Analytics.
   - Product editing with photo and try-on layer uploads, and a choice of which photo the AI
@@ -207,6 +214,16 @@ goes back on sale.
 Without Razorpay keys, development and the tests simulate UPI/card payments and paid plans.
 Production refuses them (cash on delivery still works), so no plan can be started for free.
 
+## GST invoices
+
+Confirmed orders have a **Download GST invoice (PDF)** button. The invoice shows each item with its
+taxable value and GST, the shipping address and the verified payment ID. Shop prices include GST:
+5% for pieces up to ₹2,500 before tax and 18% above that (the rates since 22 September 2025).
+Shipping takes the rate of the main item. Set `SELLER_ADDRESS`, `SELLER_STATE` and `SELLER_GSTIN`
+in `server/.env`. Shoppers in your state get CGST and SGST; everyone else gets IGST. Each invoice
+number is the order number (unique but not consecutive), so check with your accountant whether you
+need a yearly series.
+
 ## Catalogue import
 
 In **Admin > Catalogue import**:
@@ -261,9 +278,10 @@ Open http://localhost:5000. For a real deployment:
 | `server/` | `npm run dev` | API with auto-reload |
 | `server/` | `npm run typecheck` | TypeScript check, no output files |
 | `server/` | `npm run build` / `npm start` | Compile to `dist/` and run it |
-| `server/` | `npm test` | 44 API and unit tests on an in-memory MongoDB (the first run downloads it) |
+| `server/` | `npm test` | 47 API and unit tests on an in-memory MongoDB (the first run downloads it) |
 | `server/` | `npm run seed` | Load or refresh the demo catalogue and accounts |
 | `client/` | `npm run dev` | Storefront with hot reload |
+| `client/` | `npm test` | Photo framing checks (Node's built-in test runner) |
 | `client/` | `npm run build` / `npm run preview` | Production build and a local preview of it |
 
 ## Troubleshooting

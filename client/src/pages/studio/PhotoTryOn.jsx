@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Bookmark, BookmarkCheck, Download, ImageUp, Loader2, RotateCcw, Share2, Sparkles } from 'lucide-react';
 import { assetUrl, errorMessage, get, patch, post } from '../../lib/api';
-import { modelName } from '../../lib/aiModels';
+import { modelName, PHOTO_EXTENDER } from '../../lib/aiModels';
 import { loadImage, poseFromLandmarks } from '../../lib/overlay';
-import { detectImagePose } from '../../lib/pose';
+import { detectImagePoses, framingOf, needsFullBody } from '../../lib/pose';
 import { downloadImage, needsWatermark, shareImage } from '../../lib/download';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -28,7 +28,7 @@ function waitText(t, seconds) {
  * With an AI engine the server answers at once and renders in the background; this polls the look
  * until it is done or failed. `handoff` is a frame captured from the live camera to render at once.
  */
-export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHandoffUsed }) {
+export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHandoffUsed, onPickUpper }) {
   const { t } = useTranslation();
   const { user, setUser } = useAuth();
   const toast = useToast();
@@ -37,6 +37,8 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
   const inputRef = useRef(null);
   const [photo, setPhoto] = useState(null); // { file, url }
   const [pose, setPose] = useState(null);
+  const [framing, setFraming] = useState(null); // see framingOf(); null when detection did not run
+  const [extend, setExtend] = useState(false);
   const [inputError, setInputError] = useState('');
   const [dragging, setDragging] = useState(false);
   const [phase, setPhase] = useState('idle'); // idle | sending | processing | done | failed
@@ -48,6 +50,9 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
   const startedRef = useRef(0);
   const lookIdRef = useRef(null);
   const busy = phase === 'sending' || phase === 'processing';
+  // A waist-up photo with an outfit that reaches below the waist: warn before a credit is spent.
+  const halfForLong = framing === 'half' && needsFullBody(dress?.type);
+  const extending = ai && halfForLong && extend;
 
   // Free the object URL when the photo changes or the studio closes.
   useEffect(() => () => photo?.url && URL.revokeObjectURL(photo.url), [photo?.url]);
@@ -119,6 +124,7 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
         form.append('dressId', dress._id);
         if (poseData) form.append('pose', JSON.stringify(poseData));
         if (adjustments) form.append('adjustments', JSON.stringify(adjustments));
+        if (extending) form.append('extend', 'true');
         const res = await post('/tryon/photo', form);
         applyCredits(res.data.credits);
         lookIdRef.current = res.data.look._id;
@@ -134,7 +140,7 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
         }
       }
     },
-    [photo?.file, pose, dress, adjustments, applyCredits],
+    [photo?.file, pose, dress, adjustments, extending, applyCredits],
   );
 
   const choose = useCallback(
@@ -161,19 +167,23 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
       setFailure(null);
       setNoCredits(false);
 
-      // Smart Pose-Fit places the garment from the pose; AI engines find the body themselves.
+      // The framing check runs for every photo; Smart Pose-Fit also places the garment from the pose.
       let found = null;
-      if (!ai) {
-        try {
-          found = poseFromLandmarks(await detectImagePose(img), { minVisibility: 0.3 });
-        } catch (err) {
-          console.warn('[studio] photo pose detection failed:', err?.message);
-        }
+      let frame = null;
+      try {
+        const poses = await detectImagePoses(img);
+        frame = framingOf(poses);
+        if (!ai) found = poseFromLandmarks(poses[0] ?? null, { minVisibility: 0.3 });
+      } catch (err) {
+        console.warn('[studio] photo pose detection failed:', err?.message);
       }
       setPose(found);
-      if (autoStart) generate(file, found);
+      setFraming(frame);
+      setExtend(false);
+      // A camera frame is usually waist-up: hold a long outfit back so the shopper sees the choice first.
+      if (autoStart && !(frame === 'half' && needsFullBody(dress?.type))) generate(file, found);
     },
-    [ai, generate, t],
+    [ai, dress?.type, generate, t],
   );
 
   // A frame captured from the live camera: show it and start the render straight away.
@@ -284,6 +294,7 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
         <p className="mt-3 text-sm text-taupe">
           {model ? t('studio.ai.madeWith', { model }) : t('studio.ai.madeWithSmartFit')}
           {look.usedFallback ? ` ${t('studio.ai.backupUsed')}` : ''}
+          {look.extended ? ` ${t('studio.framing.extendedNote')}` : ''}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" onClick={toggleSave} disabled={saving} aria-pressed={look.savedToGallery} className="btn btn-primary">
@@ -312,7 +323,8 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
   let statusLine = '';
   if (phase === 'sending') statusLine = t('studio.ai.uploading');
   else if (phase === 'processing') {
-    if (!progress || !progressModel || progress.phase === 'connecting') statusLine = t('studio.ai.connecting', { model: progressModel || t('studio.ai.theAi') });
+    if (progress?.model?.toLowerCase() === PHOTO_EXTENDER) statusLine = t('studio.framing.extending');
+    else if (!progress || !progressModel || progress.phase === 'connecting') statusLine = t('studio.ai.connecting', { model: progressModel || t('studio.ai.theAi') });
     else if (progress.phase === 'queued') {
       statusLine =
         typeof progress.queuePosition === 'number'
@@ -372,12 +384,45 @@ export default function PhotoTryOn({ dress, adjustments, engine, handoff, onHand
                 {t(`studio.ai.errors.${failureCode}.body`, { wait: waitText(t, failure.retryAfterSec) || t(failureCode === 'quota' ? 'studio.ai.later' : 'studio.ai.soon') })}{' '}
                 {t('studio.ai.creditBack')}
               </p>
+              {look?.model?.toLowerCase() === PHOTO_EXTENDER ? <p className="mt-1 text-[15px] text-ink/80">{t('studio.framing.extendFailed')}</p> : null}
             </>
           ) : (
             <p className="text-[15px]">{failure.message}</p>
           )}
         </div>
       )}
+
+      {!busy && halfForLong ? (
+        <div role="status" className="mt-5 rounded-xl border border-gold/40 bg-gold/15 px-4 py-4">
+          <p className="font-medium">{t('studio.framing.halfTitle')}</p>
+          <p className="mt-1 text-[15px] text-ink/80">{t('studio.framing.halfBody', { name: dress.name })}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => inputRef.current?.click()} className="btn btn-outline">
+              <ImageUp className="size-4" aria-hidden />
+              {t('studio.framing.uploadFull')}
+            </button>
+            {onPickUpper ? (
+              <button type="button" onClick={onPickUpper} className="btn btn-outline">
+                {t('studio.framing.pickTop')}
+              </button>
+            ) : null}
+          </div>
+          {ai ? (
+            <label className="mt-4 flex cursor-pointer items-start gap-3">
+              <input type="checkbox" checked={extend} onChange={(e) => setExtend(e.target.checked)} className="mt-1 size-4 shrink-0 accent-jade" />
+              <span>
+                <span className="font-medium">{t('studio.framing.extend')}</span>
+                <span className="block text-sm text-taupe">{t('studio.framing.extendHint')}</span>
+              </span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+      {!busy && ['multiple', 'unclear', 'none'].includes(framing) ? (
+        <p role="status" className="mt-5 rounded-xl border border-gold/40 bg-gold/15 px-4 py-3 text-[15px]">
+          {t(`studio.framing.${framing}`)}
+        </p>
+      ) : null}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         {user ? (

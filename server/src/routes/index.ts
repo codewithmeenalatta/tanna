@@ -62,6 +62,7 @@ api.post('/orders', requireAuth, requireVerifiedEmail, validateBody(s.orderCreat
 api.get('/orders', requireAuth, order.listMyOrders);
 api.get('/orders/:number', requireAuth, order.getMyOrder);
 api.post('/orders/:number/cancel', requireAuth, order.cancelMyOrder);
+api.get('/orders/:number/invoice', requireAuth, order.myOrderInvoice);
 api.post('/orders/:number/pay', requireAuth, requireVerifiedEmail, order.payMyOrder);
 
 /* Payments (Razorpay) */

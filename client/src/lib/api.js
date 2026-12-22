@@ -35,6 +35,9 @@ export function fieldErrors(err) {
 
 /** Upload URLs are relative (/uploads/...); prefix the API origin when the API lives elsewhere. */
 const apiOrigin = /^https?:\/\//.test(base) ? new URL(base).origin : '';
+/** Full address of an API path, for plain links such as file downloads. */
+export const apiUrl = (path) => `${base}${path}`;
+
 export function assetUrl(url) {
   if (!url) return '';
   if (url.startsWith('/uploads/') && apiOrigin) return apiOrigin + url;

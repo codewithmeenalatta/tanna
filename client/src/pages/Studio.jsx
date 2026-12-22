@@ -49,6 +49,7 @@ export default function Studio() {
       { replace: true },
     );
 
+  const upperBody = dresses.find((d) => d.type === 'top' || d.type === 'blazer');
   const railDresses = useMemo(() => (dress && !dresses.some((d) => d._id === dress._id) ? [dress, ...dresses] : dresses), [dress, dresses]);
 
   if (list.error) {
@@ -108,7 +109,14 @@ export default function Studio() {
                 }}
               />
             ) : (
-              <PhotoTryOn dress={dress} adjustments={adjust} engine={engine.data} handoff={handoff} onHandoffUsed={() => setHandoff(null)} />
+              <PhotoTryOn
+                dress={dress}
+                adjustments={adjust}
+                engine={engine.data}
+                handoff={handoff}
+                onHandoffUsed={() => setHandoff(null)}
+                onPickUpper={upperBody ? () => update('dress', upperBody.slug) : null}
+              />
             )}
           </div>
         </section>

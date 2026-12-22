@@ -28,6 +28,8 @@ export interface ITryOnLook {
   engine: EngineKey;
   /** True when a backup Hugging Face Space made the result because the main one was unavailable. */
   usedFallback: boolean;
+  /** The waist-up photo was extended to full body by AI before the try-on. */
+  extended: boolean;
   /** The AI model or Hugging Face Space that made the result (empty for Smart Pose-Fit). */
   model: string;
   progress: ILookProgress | null;
@@ -60,6 +62,7 @@ const lookSchema = new Schema<ITryOnLook>(
     mode: { type: String, enum: ['photo', 'live'], required: true },
     engine: { type: String, enum: ENGINE_KEYS as unknown as string[], required: true },
     usedFallback: { type: Boolean, default: false },
+    extended: { type: Boolean, default: false },
     model: { type: String, default: '' },
     progress: {
       type: new Schema<ILookProgress>(

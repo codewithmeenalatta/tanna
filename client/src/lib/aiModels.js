@@ -1,3 +1,6 @@
+/** The Space that paints the legs below a waist-up photo (server: services/tryon/outpaint.ts). */
+export const PHOTO_EXTENDER = 'multimodalart/flux-fill-outpaint';
+
 /** Readable names for the Hugging Face Spaces and providers that make AI try-ons. */
 const MODEL_NAMES = {
   'yisol/idm-vton': 'IDM-VTON',

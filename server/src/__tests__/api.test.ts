@@ -28,6 +28,26 @@ vi.mock('../services/mailer', () => ({
   }),
 }));
 
+// Hugging Face Spaces reached for real (the photo extender), scripted per test: each submit() plays the next event list.
+const space = vi.hoisted(() => ({ events: [] as unknown[][], payloads: [] as Record<string, unknown>[] }));
+vi.mock('@gradio/client', () => ({
+  Client: {
+    connect: async () => ({
+      close: () => {},
+      submit: (_endpoint: string, payload: Record<string, unknown>) => {
+        space.payloads.push(payload);
+        const events = [...(space.events.shift() ?? [])];
+        const iterator = {
+          [Symbol.asyncIterator]: () => iterator,
+          next: async () => (events.length ? { value: events.shift(), done: false } : { value: undefined, done: true }),
+          cancel: async () => {},
+        };
+        return iterator;
+      },
+    }),
+  },
+}));
+
 let mongo: MongoMemoryServer;
 let app: Express;
 const ADMIN = { email: 'admin@example.test', password: 'Admin-pass-2026' };
@@ -451,6 +471,67 @@ describe('try-on studio', () => {
     }
   });
 
+  it('extends a waist-up photo to full body before the try-on, and returns the credit when that fails', async () => {
+    const tryOnEnv = env.tryOn as { hfToken: string };
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const saree = await Dress.findOne({ slug: 'test-saree' });
+    const photo = await photoJpeg(600, 800);
+    const send = () => agent.post('/api/tryon/photo').field('dressId', String(saree?._id)).field('extend', 'true').attach('photo', photo, 'half.jpg');
+    const credits = async () => (await agent.get('/api/auth/me')).body.data.credits.remaining;
+
+    // Smart Pose-Fit cannot extend a photo: refused before a credit is used.
+    const start = await credits();
+    expect((await send()).status).toBe(400);
+    expect(await credits()).toBe(start);
+
+    tryOnEnv.hfToken = 'hf_test_only';
+    const generate = vi.spyOn(HuggingFaceProvider.prototype, 'generate');
+    const painted = await sharp({ create: { width: 768, height: 1024, channels: 3, background: '#335577' } }).jpeg().toBuffer();
+    const realFetch = globalThis.fetch;
+    const download = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => (String(input).startsWith('https://space.test/') ? new Response(new Uint8Array(painted)) : realFetch(input, init)));
+    try {
+      // Out of GPU time at the extension step: the look fails with that reason, the credit comes back, no try-on runs.
+      space.events.push([
+        { type: 'status', stage: 'pending', position: 0 },
+        { type: 'status', stage: 'error', message: 'You have exceeded your free ZeroGPU quota (60s requested vs. 0s left). Try again in 0:05:00' },
+      ]);
+      const first = await send();
+      expect(first.status).toBe(202);
+      const failed = await waitForLook(agent, first.body.data.look._id);
+      expect(failed.look).toMatchObject({ status: 'failed', errorCode: 'quota', retryAfterSec: 300, model: 'multimodalart/flux-fill-outpaint', extended: true });
+      expect(failed.look.error).toMatch(/^Extending the photo to full body did not work/);
+      expect(failed.credits.remaining).toBe(start);
+      expect(generate).not.toHaveBeenCalled();
+
+      // The Space answers with the extended photo and a mask preview: the photo is used, and the outfit is tried on it.
+      space.events.push([
+        { type: 'status', stage: 'generating' },
+        { type: 'data', data: [{ url: 'https://space.test/extended.webp' }, { url: 'https://space.test/mask.webp' }] },
+      ]);
+      generate.mockResolvedValueOnce({ image: painted, model: 'jallenjia/Change-Clothes-AI', usedBackup: true });
+      const second = await send();
+      const done = await waitForLook(agent, second.body.data.look._id);
+      expect(done.look).toMatchObject({ status: 'done', extended: true });
+      expect(done.credits.remaining).toBe(start - 1);
+      expect(space.payloads.at(-1)).toMatchObject({ width: 768, height: 1024, alignment: 'Top', resize_option: 'Custom', overlap_top: false });
+      expect(download.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('https://space.test/'))).toEqual(['https://space.test/extended.webp']);
+      // The try-on got the extended (blue) photo, not the original (beige) one.
+      const [red, , blue] = (await sharp(generate.mock.calls[0][0].personJpeg).stats()).channels;
+      expect(blue.mean).toBeGreaterThan(red.mean);
+      // The extended photo replaced the original as the "before" picture; the original is deleted.
+      expect(done.look.personImageUrl).not.toBe(second.body.data.look.personImageUrl);
+      const original = path.join(env.paths.uploadDir, String(second.body.data.look.personImageUrl).replace('/uploads/', ''));
+      await expect(fs.access(original)).rejects.toThrow();
+    } finally {
+      generate.mockRestore();
+      download.mockRestore();
+      tryOnEnv.hfToken = '';
+      await User.updateOne({ email: 'aanya@example.test' }, { $set: { 'credits.used': 1 } });
+    }
+  });
+
   it('reports the engine without exposing keys', async () => {
     const res = await request(app).get('/api/tryon/engine');
     expect(res.body.data).toEqual({ effective: 'smartfit', ai: false });
@@ -654,6 +735,8 @@ describe('online payments (Razorpay test mode)', () => {
     expect((await admin.patch(`/api/admin/orders/${placed.body.data._id}/status`).send({ status: 'confirmed' })).status).toBe(400);
 
     const paymentId = 'pay_TestOrder1';
+    const invoice = (who: Agent) => who.get(`/api/orders/${number}/invoice`).responseType('blob');
+    expect((await invoice(agent)).status).toBe(400); // no invoice before the order is confirmed
     const proof = { razorpay_order_id: checkout.razorpayOrderId, razorpay_payment_id: paymentId };
     // Signed with a guessed secret, or a real signature for another payment: both refused.
     for (const razorpay_signature of [sign(`${checkout.razorpayOrderId}|${paymentId}`, 'guessed-secret'), sign(`${checkout.razorpayOrderId}|pay_Other`, keys.keySecret)]) {
@@ -671,6 +754,14 @@ describe('online payments (Razorpay test mode)', () => {
     const order = await Order.findOne({ number }).lean();
     expect(order?.timeline.filter((e) => e.status === 'confirmed')).toHaveLength(1);
     expect((await agent.post(`/api/orders/${number}/pay`)).status).toBe(400);
+
+    // The confirmed order has a GST invoice; nobody else can download it.
+    const pdf = await invoice(agent);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.headers['content-disposition']).toContain(`Taana-invoice-${number}.pdf`);
+    expect(Buffer.from(pdf.body).subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await invoice(await signIn('kabir@example.test', 'Shopping2026'))).status).toBe(404);
   });
 
   it('starts a paid plan only after Razorpay confirms the payment', async () => {

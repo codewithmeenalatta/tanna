@@ -224,9 +224,9 @@
     "waist": "Waist (cm)",
     "hip": "Hip (cm)",
     "fitPref": "How do you like clothes to fit?",
-    "fitSlim": "Close to the body",
-    "fitRegular": "Just right",
-    "fitRelaxed": "With room to move",
+    "fitSlim": "Snug",
+    "fitRegular": "Regular",
+    "fitRelaxed": "Relaxed",
     "saveToProfile": "Save these measurements to my profile",
     "submit": "Find my size",
     "finding": "Measuring…",
@@ -448,7 +448,8 @@
       "pending": "Pay on delivery",
       "paid": "Paid",
       "refunded": "Refunded"
-    }
+    },
+    "invoice": "Download GST invoice (PDF)"
   },
   "gallery": {
     "title": "Try-on gallery",
@@ -462,7 +463,7 @@
     "favourite": "Favourite",
     "unfavourite": "Remove from favourites",
     "download": "Download",
-    "deleteConfirm": "Delete this look? This can't be undone.",
+    "deleteConfirm": "Delete this try-on and the photo you uploaded for it? Both are removed from our servers. This can't be undone.",
     "compare": "Compare in lookbook",
     "engine": {
       "fashn": "FASHN AI",
@@ -470,7 +471,8 @@
       "huggingface": "Hugging Face",
       "smartfit": "Smart Pose-Fit",
       "camera": "Live camera"
-    }
+    },
+    "deletePhoto": "Delete my photo and try-on"
   },
   "plans": {
     "title": "Plans for every wardrobe",
@@ -708,6 +710,20 @@
       "frame": "Shoulders to knees in the photo",
       "clothes": "Fitted, plain clothes drape best",
       "light": "Even light, without strong shadows"
+    },
+    "framing": {
+      "halfTitle": "Your photo stops around the waist",
+      "halfBody": "{{name}} reaches below the waist, so it looks best on a photo that shows you down to your feet. Choose how to go on:",
+      "uploadFull": "Upload a full-body photo",
+      "pickTop": "Try a top or blazer instead",
+      "extend": "Extend half photo to full body (beta)",
+      "extendHint": "AI draws your legs and feet first, then tries the outfit on. It takes about a minute longer. If it doesn't work, your credit comes back.",
+      "extending": "Step 1 of 2: drawing your legs and feet",
+      "extendedNote": "The legs and feet in this picture were drawn by AI.",
+      "extendFailed": "Your photo could not be extended this time. Try a full-body photo, or turn off the extend option.",
+      "multiple": "We found more than one person in this photo. Use a photo of just you, so the outfit goes on the right person.",
+      "unclear": "We couldn't find your shoulders in this photo. Face the camera with your shoulders and body in view for the best result.",
+      "none": "We couldn't find a person in this photo. Use a clear photo of yourself facing the camera."
     }
   },
   "admin": {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DRESS_TYPES } from '../config/catalog';
 import { classifyOccasions, classifyPattern, classifyStyle, classifyType } from '../services/catalog/classify';
 import { LAYER_HEIGHT, LAYER_WIDTH, renderGarmentPng, renderGarmentSvg } from '../services/garmentArt';
+import { gstBreakup, gstRate } from '../services/invoice';
 import { recommendSize } from '../services/sizeFinder';
 import { computeFit, DEFAULT_ADJUSTMENTS, GARMENT_EASE, parseAdjustments, parsePose } from '../services/tryon/fit';
 import { cropPersonForAi } from '../services/tryon/engine';
@@ -34,6 +35,32 @@ const gradio = vi.hoisted(() => ({
 vi.mock('@gradio/client', () => ({ Client: { connect: gradio.connect } }));
 
 const ANCHORS = { shoulderY: 0.14, shoulderSpan: 220 / 600, hipY: 0.45 };
+
+describe('GST invoices', () => {
+  const item = (unitPrice: number, qty = 1) => ({ name: 'Dress', size: 'M', qty, unitPrice }) as never;
+  const address = (state: string) => ({ state }) as never;
+
+  it('taxes a piece at 5% up to Rs 2,500 before tax and at 18% above', () => {
+    expect(gstRate(1890)).toBe(5);
+    expect(gstRate(2625)).toBe(5); // 2,500 + 5%
+    expect(gstRate(2626)).toBe(18);
+  });
+
+  it('splits GST into CGST and SGST in the seller state, IGST elsewhere, and adds up to the order total', () => {
+    const order = { items: [item(4290), item(1890, 2)], shipping: 99, address: address(' maharashtra ') };
+    const same = gstBreakup(order, 'Maharashtra');
+    expect(same.intraState).toBe(true);
+    expect(same.total).toBe((4290 + 3780 + 99) * 100);
+    expect(same.taxable + same.tax).toBe(same.total);
+    // Shipping takes the rate of the main item (18% here).
+    expect(same.lines.at(-1)).toMatchObject({ description: 'Shipping', rate: 18, taxable: 8390, tax: 1510 });
+    expect(same.rates).toEqual([
+      { rate: 5, taxable: 360000, tax: 18000 },
+      { rate: 18, taxable: 363559 + 8390, tax: 65441 + 1510 },
+    ]);
+    expect(gstBreakup({ ...order, address: address('Karnataka') }, 'Maharashtra').intraState).toBe(false);
+  });
+});
 
 describe('garment layers', () => {
   it('draws every dress type as a transparent 600 x 1000 PNG', async () => {

@@ -6,10 +6,11 @@ import { TryOnLook, type ILookProgress } from '../../models/TryOnLook';
 import { logCredit, releaseCredit, type CreditSource } from '../credits';
 import { removeUpload, writeUpload } from '../storage';
 import { randomId } from '../../utils/text';
-import { runPhotoTryOn } from './engine';
+import { AI_HEIGHT, AI_WIDTH, runPhotoTryOn } from './engine';
 import { toFailure } from './failures';
 import type { Adjustments, PoseLandmarks } from './fit';
 import type { SpaceProgress } from './hfSpaces';
+import { extendToFullBody } from './outpaint';
 
 /**
  * AI photo try-ons run in the background: a Hugging Face render can wait in a GPU queue for
@@ -29,6 +30,8 @@ export interface PhotoJob {
   height: number;
   pose: PoseLandmarks | null;
   adjust: Adjustments;
+  /** Paint the legs below a waist-up photo first. */
+  extend: boolean;
 }
 
 /** A render with no progress for this long is treated as lost (the API restarted mid-render). */
@@ -73,8 +76,16 @@ async function runPhotoJob(job: PhotoJob): Promise<void> {
   };
 
   try {
+    let person = { data: job.person, width: job.width, height: job.height };
+    if (job.extend) {
+      person = { data: await extendToFullBody(job.person, onProgress), width: AI_WIDTH, height: AI_HEIGHT };
+      // The extended photo becomes the "before" picture, so the before/after slider lines up.
+      const url = await writeUpload('people', `${randomId()}.jpg`, person.data);
+      const before = await TryOnLook.findOneAndUpdate({ _id: job.lookId }, { $set: { personImageUrl: url } });
+      await removeUpload(before?.personImageUrl);
+    }
     const result = await runPhotoTryOn(
-      { person: job.person, width: job.width, height: job.height, dress: job.dress, pose: job.pose, adjust: job.adjust },
+      { person: person.data, width: person.width, height: person.height, dress: job.dress, pose: job.pose, adjust: job.adjust },
       job.engine,
       onProgress,
     );

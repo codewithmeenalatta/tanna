@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { isValidObjectId, type FilterQuery } from 'mongoose';
 import sharp from 'sharp';
 import type { z } from 'zod';
+import { idmCategory } from '../config/catalog';
 import { currentUser } from '../middlewares/auth';
 import { queryOf } from '../middlewares/validate';
 import { Dress } from '../models/Dress';
@@ -42,6 +43,8 @@ export async function photoTryOn(req: Request, res: Response) {
   const dress = await findTryableDress(body.dressId, user.role === 'admin');
   const pose = parsePose(body.pose);
   const adjust = parseAdjustments(body.adjustments);
+  // Only outfits that reach below the waist need legs painted in.
+  const extend = body.extend === 'true' && idmCategory(dress.type) !== 'upper_body';
 
   let person: { data: Buffer; info: sharp.OutputInfo };
   try {
@@ -61,13 +64,16 @@ export async function photoTryOn(req: Request, res: Response) {
   }
 
   const engine = await currentPhotoEngine();
+  if (extend && engine === 'smartfit') {
+    throw ApiError.badRequest('Extending a photo to full body needs the AI try-on, which is switched off right now. Use a full-body photo instead.');
+  }
   // The same photo with the same outfit photo already rendered by AI: hand it back, free and at once.
   const photoHash =
     engine === 'smartfit'
       ? ''
       : createHash('sha256')
           .update(req.file.buffer)
-          .update(`|${dress.tryOn.aiGarmentUrl || dress.images[0]?.url || ''}|${engine}`)
+          .update(`|${dress.tryOn.aiGarmentUrl || dress.images[0]?.url || ''}|${engine}${extend ? '|extend' : ''}`)
           .digest('hex');
   if (photoHash) {
     const cached = await TryOnLook.findOne({ user: user._id, dress: dress._id, photoHash, status: 'done' })
@@ -100,6 +106,7 @@ export async function photoTryOn(req: Request, res: Response) {
         engine,
         personImageUrl: personUrl,
         photoHash,
+        extended: extend,
         status: 'processing',
         creditsCharged: 1,
         creditSource: source,
@@ -122,6 +129,7 @@ export async function photoTryOn(req: Request, res: Response) {
       height: crop.height,
       pose,
       adjust,
+      extend,
     });
     const fresh = (await User.findById(user._id)) ?? user;
     const populated = await TryOnLook.findById(look._id).populate('dress', LOOK_DRESS_FIELDS).lean();

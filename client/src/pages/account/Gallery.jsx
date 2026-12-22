@@ -118,8 +118,8 @@ export default function Gallery() {
                     type="button"
                     onClick={() => remove(look)}
                     className="grid size-10 place-items-center rounded-full text-taupe hover:bg-sindoor-tint hover:text-sindoor"
-                    aria-label={t('common.delete')}
-                    title={t('common.delete')}
+                    aria-label={t('gallery.deletePhoto')}
+                    title={t('gallery.deletePhoto')}
                   >
                     <Trash2 className="size-[18px]" aria-hidden />
                   </button>

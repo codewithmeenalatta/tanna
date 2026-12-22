@@ -6,6 +6,7 @@ import { currentUser } from '../middlewares/auth';
 import { Dress } from '../models/Dress';
 import { Cart } from '../models/misc';
 import { Order, type IOrderItem, type OrderDocument } from '../models/Order';
+import { invoicePdf } from '../services/invoice';
 import { onlinePaymentsSimulated, openPayment, pendingCheckout, type CheckoutInfo } from '../services/payments';
 import { ApiError } from '../utils/ApiError';
 import { created, ok } from '../utils/respond';
@@ -14,6 +15,7 @@ import type { orderCreateSchema } from '../validators/schemas';
 import { shippingFor } from './cart.controller';
 
 const CANCELLABLE: OrderStatus[] = ['placed', 'confirmed'];
+const INVOICED: OrderStatus[] = ['confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
 
 function orderNumber(): string {
   const now = new Date();
@@ -204,6 +206,15 @@ export async function getMyOrder(req: Request, res: Response) {
   const order = await Order.findOne({ user: currentUser(req)._id, number: String(req.params.number ?? '') }).lean();
   if (!order) throw ApiError.notFound('Order not found.');
   return ok(res, order);
+}
+
+/** The GST tax invoice (PDF) of one of the shopper's confirmed orders. */
+export async function myOrderInvoice(req: Request, res: Response) {
+  const order = await Order.findOne({ user: currentUser(req)._id, number: String(req.params.number ?? '') }).lean();
+  if (!order) throw ApiError.notFound('Order not found.');
+  if (!INVOICED.includes(order.status)) throw ApiError.badRequest('The invoice is ready once the order is confirmed.');
+  const pdf = await invoicePdf(order);
+  res.type('application/pdf').attachment(`Taana-invoice-${order.number}.pdf`).send(pdf);
 }
 
 export async function cancelMyOrder(req: Request, res: Response) {

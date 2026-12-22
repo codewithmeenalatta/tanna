@@ -33,6 +33,9 @@ const KEYS = [
   'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
+  'SELLER_ADDRESS',
+  'SELLER_STATE',
+  'SELLER_GSTIN',
   // Legacy keys from the previous app: still understood so an old .env keeps working.
   'TRYON_PROVIDER',
   'TRYON_API_KEY',
@@ -74,6 +77,9 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: optional,
   SMTP_PASS: optional,
+  SELLER_ADDRESS: optional,
+  SELLER_STATE: optional,
+  SELLER_GSTIN: optional,
   TRYON_PROVIDER: optional,
   TRYON_API_KEY: optional,
 });
@@ -169,6 +175,12 @@ export const env = {
     port: e.SMTP_PORT,
     user: e.SMTP_USER ?? '',
     pass: e.SMTP_PASS ?? '',
+  },
+  /** The business printed on GST invoices. The state decides CGST + SGST (same state) or IGST. */
+  seller: {
+    address: e.SELLER_ADDRESS ?? '',
+    state: e.SELLER_STATE || 'Maharashtra',
+    gstin: e.SELLER_GSTIN ?? '',
   },
   paths: {
     uploadDir: e.UPLOAD_DIR ? path.resolve(e.UPLOAD_DIR) : path.resolve(__dirname, '../../uploads'),

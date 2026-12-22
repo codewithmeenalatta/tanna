@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, CircleCheck } from 'lucide-react';
+import { ArrowLeft, CircleCheck, FileDown } from 'lucide-react';
 import { AddressText } from '../../components/AddressForm';
 import { ErrorState, Spinner } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { assetUrl, errorMessage, post } from '../../lib/api';
+import { apiUrl, assetUrl, errorMessage, post } from '../../lib/api';
 import { formatDate, formatDateTime, formatINR } from '../../lib/format';
 import { payOnline } from '../../lib/razorpay';
 import { useApi, useTitle } from '../../lib/useApi';
 import { StatusBadge } from './Orders';
 
 const FLOW = ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
+/** Statuses with a GST invoice (server: INVOICED in order.controller.ts). */
+const INVOICED = FLOW.slice(1);
 
 function Tracker({ order }) {
   const { t, i18n } = useTranslation();
@@ -205,6 +207,12 @@ export default function OrderDetail() {
               <p className="text-sm text-taupe">{t(`orders.paymentStatus.${order.payment.status}`)}</p>
               {order.payment.reference ? <p className="mt-1 text-sm text-taupe">{t('orders.reference', { ref: order.payment.reference })}</p> : null}
             </div>
+            {INVOICED.includes(order.status) ? (
+              <a href={apiUrl(`/orders/${order.number}/invoice`)} download className="btn btn-outline sm:col-span-2">
+                <FileDown className="size-4" aria-hidden />
+                {t('orders.invoice')}
+              </a>
+            ) : null}
           </section>
         </div>
       </div>

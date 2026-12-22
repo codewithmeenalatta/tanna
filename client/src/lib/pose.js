@@ -61,7 +61,7 @@ export function getPoseLandmarker(runningMode = 'VIDEO') {
       const options = (delegate) => ({
         baseOptions: { modelAssetPath: model, delegate },
         runningMode,
-        numPoses: 1,
+        numPoses: runningMode === 'IMAGE' ? 2 : 1, // two, so a photo with someone else in it can be flagged
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -81,9 +81,35 @@ export function getPoseLandmarker(runningMode = 'VIDEO') {
   return landmarkers.get(runningMode);
 }
 
-/** Detects the pose in a still image element or canvas; resolves to MediaPipe landmarks or null. */
-export async function detectImagePose(source) {
+/** Detects the people in a still image element or canvas; resolves to one landmark list per person. */
+export async function detectImagePoses(source) {
   const landmarker = await getPoseLandmarker('IMAGE');
-  const result = landmarker.detect(source);
-  return result?.landmarks?.[0] ?? null;
+  return landmarker.detect(source)?.landmarks ?? [];
+}
+
+// MediaPipe pose landmark indexes.
+const SHOULDERS = [11, 12];
+const HIPS = [23, 24];
+const KNEES_AND_ANKLES = [25, 26, 27, 28];
+
+/**
+ * How much of the body a photo shows, from detectImagePoses():
+ * 'full' (down to the knees or lower), 'half' (waist-up), 'unclear' (no shoulders found),
+ * 'none' (nobody found) or 'multiple' (more than one person).
+ */
+export function framingOf(poses) {
+  if (!poses?.length) return 'none';
+  if (poses.length > 1) return 'multiple';
+  const lm = poses[0];
+  const inFrame = (i) => (lm[i]?.visibility ?? 0) >= 0.5 && lm[i].x >= 0 && lm[i].x <= 1 && lm[i].y >= 0 && lm[i].y <= 1;
+  if (!SHOULDERS.some(inFrame)) return 'unclear';
+  if (KNEES_AND_ANKLES.some(inFrame)) return 'full';
+  // A long skirt can hide the knees: hips high in the frame still mean the legs are in the photo.
+  const hips = HIPS.filter(inFrame).map((i) => lm[i].y);
+  return hips.length && Math.max(...hips) < 0.6 ? 'full' : 'half';
+}
+
+/** Outfits that reach below the waist (everything but tops, blazers and co-ord tops, as on the server). */
+export function needsFullBody(type) {
+  return Boolean(type) && !['blazer', 'top', 'co-ord'].includes(type);
 }
