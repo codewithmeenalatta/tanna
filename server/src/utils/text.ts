@@ -27,6 +27,12 @@ export function retailRound(rupees: number): number {
   return candidates.reduce((best, n) => (Math.abs(n - base) < Math.abs(best - base) ? n : best), candidates[0]);
 }
 
+/** Why something failed, in one line for the log. fetch() hides the useful part (ENOTFOUND, ECONNREFUSED) in `cause`. */
+export function reasonOf(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  return err.cause instanceof Error ? `${err.message} (${err.cause.message})` : err.message;
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }

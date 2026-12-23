@@ -34,6 +34,8 @@ export default function VerifyEmail() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  // Sign-up says whether the first code really went out.
+  const [codeSent, setCodeSent] = useState(user?.codeSent !== false);
   useTitle(t('verify.title'));
 
   if (user?.emailVerified && !busy) return <Navigate to={next} replace />;
@@ -58,6 +60,7 @@ export default function VerifyEmail() {
     setMessage('');
     try {
       await post('/auth/verify-email/send');
+      setCodeSent(true);
       toast.success(t('verify.sent', { email: user?.email }));
     } catch (err) {
       setMessage(errorMessage(err));
@@ -67,7 +70,7 @@ export default function VerifyEmail() {
   };
 
   return (
-    <AuthShell title={t('verify.title')} body={t('verify.body', { email: user?.email })}>
+    <AuthShell title={t('verify.title')} body={t(codeSent ? 'verify.body' : 'verify.bodyNotSent', { email: user?.email })}>
       <form onSubmit={submit} className="space-y-5" noValidate>
         {message ? (
           <p role="alert" className="rounded-lg bg-sindoor-tint px-4 py-3 text-sm text-sindoor">

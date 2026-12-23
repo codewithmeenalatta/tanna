@@ -9,6 +9,7 @@ import { COURIER, Order, trackingFields, type IOrderItem, type OrderDocument } f
 import { User } from '../models/User';
 import { invoicePdf } from '../services/invoice';
 import { sendOrderEmail } from '../services/mailer';
+import { sendOrderConfirmation } from '../services/orderConfirmation';
 import { sendOtp, useOtp } from '../services/otp';
 import { onlinePaymentsSimulated, openPayment, pendingCheckout, type CheckoutInfo } from '../services/payments';
 import { ApiError } from '../utils/ApiError';
@@ -209,7 +210,7 @@ export async function createOrder(req: Request, res: Response) {
 
   if (!online) await User.updateOne({ _id: user._id, 'otp.purpose': 'cod' }, { $unset: { otp: 1 } });
   // An order waiting for its online payment is announced once the payment is verified.
-  if (!checkout) void sendOrderEmail(order!, 'placed');
+  if (!checkout) void sendOrderConfirmation(order!._id);
   return created(res, { ...order!.toJSON(), checkout }, checkout ? 'Order placed. Complete the payment to confirm it.' : 'Order placed.');
 }
 

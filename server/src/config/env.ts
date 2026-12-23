@@ -33,6 +33,10 @@ const KEYS = [
   'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
+  'SMTP_FROM',
+  'BREVO_API_KEY',
+  'BREVO_SENDER_EMAIL',
+  'BREVO_SENDER_NAME',
   'SELLER_ADDRESS',
   'SELLER_STATE',
   'SELLER_GSTIN',
@@ -77,6 +81,10 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: optional,
   SMTP_PASS: optional,
+  SMTP_FROM: optional,
+  BREVO_API_KEY: optional,
+  BREVO_SENDER_EMAIL: optional,
+  BREVO_SENDER_NAME: optional,
   SELLER_ADDRESS: optional,
   SELLER_STATE: optional,
   SELLER_GSTIN: optional,
@@ -84,11 +92,15 @@ const schema = z.object({
   TRYON_API_KEY: optional,
 });
 
+/** Hosting dashboards keep quotes that were pasted around a value, and a quoted key is a wrong key. */
+const UNQUOTE = /^(RAZORPAY|BREVO)_/;
+const unquote = (value: string) => value.trim().replace(/^(["'])([^"']*)\1$/, '$2');
+
 function readRawEnv(): Record<string, string | undefined> {
   const raw: Record<string, string | undefined> = {};
   for (const key of KEYS) {
     const value = process.env[key];
-    raw[key] = value === undefined || (value.trim() === '' && !KEEP_EMPTY.has(key)) ? undefined : value;
+    raw[key] = value === undefined || (value.trim() === '' && !KEEP_EMPTY.has(key)) ? undefined : UNQUOTE.test(key) ? unquote(value) : value;
   }
   return raw;
 }
@@ -172,12 +184,27 @@ export const env = {
     keySecret: e.RAZORPAY_KEY_SECRET ?? '',
     webhookSecret: e.RAZORPAY_WEBHOOK_SECRET ?? '',
   },
-  /** Outgoing email for sign-up and password codes. Without a host, development prints codes to the console. */
+  /**
+   * Outgoing email: codes and order updates. Brevo's HTTPS API is used when its key is set, because
+   * hosts such as Render's free plan block the SMTP ports; otherwise SMTP. With neither, development
+   * prints codes to the console.
+   */
+  mail: {
+    /** Longest wait for one email, so a blocked port fails with a clear message instead of hanging. */
+    timeoutMs: 10_000,
+  },
+  brevo: {
+    apiKey: e.BREVO_API_KEY ?? '',
+    /** An address verified in Brevo, plain or as "Name <address>". */
+    sender: e.BREVO_SENDER_EMAIL ?? e.SMTP_FROM ?? e.SMTP_USER ?? '',
+    senderName: e.BREVO_SENDER_NAME ?? '',
+  },
   smtp: {
     host: e.SMTP_HOST ?? '',
     port: e.SMTP_PORT,
     user: e.SMTP_USER ?? '',
     pass: e.SMTP_PASS ?? '',
+    from: e.SMTP_FROM ?? '',
   },
   /** The business printed on GST invoices. The state decides CGST + SGST (same state) or IGST. */
   seller: {
@@ -197,13 +224,15 @@ export const env = {
 
 export type Env = typeof env;
 
-/** One start-up line saying which integrations are on. Names hosts and modes only, never keys. */
+/** One start-up line saying which integrations are on. Names hosts, modes and the sender only, never keys. */
 export function setupSummary(engine: string): string {
-  const email = env.smtp.host
-    ? `SMTP (${env.smtp.host}:${env.smtp.port})`
-    : env.isProduction
-      ? 'OFF, set SMTP_HOST'
-      : 'console (codes are printed here)';
+  const email = env.brevo.apiKey
+    ? `Brevo HTTPS API (${env.brevo.sender ? `sender: ${env.brevo.sender}` : 'no sender, set BREVO_SENDER_EMAIL'})`
+    : env.smtp.host
+      ? `SMTP (${env.smtp.host}:${env.smtp.port})`
+      : env.isProduction
+        ? 'OFF, set BREVO_API_KEY or SMTP_HOST'
+        : 'console (codes are printed here)';
   const { keyId, keySecret, webhookSecret } = env.payments;
   const razorpay =
     keyId && keySecret
@@ -217,5 +246,5 @@ export function setupSummary(engine: string): string {
       : engine === 'huggingface'
         ? `huggingface (${env.tryOn.hfToken ? 'HF token set' : 'no HF token, shared free quota'})`
         : `${engine} (no AI key)`;
-  return `[setup] Email codes: ${email} | Razorpay: ${razorpay} | Try-on: ${tryOn}`;
+  return `[setup] Email: ${email} | Razorpay: ${razorpay} | Try-on: ${tryOn}`;
 }

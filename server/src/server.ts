@@ -5,6 +5,7 @@ import { expireUnpaidOrders } from './controllers/order.controller';
 import { Dress } from './models/Dress';
 import { User } from './models/User';
 import { restoreCatalogFiles, runSeed } from './seed/runSeed';
+import { checkRazorpayKeys } from './services/payments';
 import { ensureUploadDirs } from './services/storage';
 import { effectiveEngine, getEngineSettings } from './services/tryon/engine';
 import { spaceChain } from './services/tryon/hfSpaces';
@@ -32,6 +33,7 @@ async function main(): Promise<void> {
   const settings = await getEngineSettings();
   const engine = effectiveEngine(settings.mode);
   console.log(setupSummary(engine));
+  void checkRazorpayKeys();
   console.log(`[tryon] Engine mode "${settings.mode}" -> photo try-ons use ${engine}${engine === 'huggingface' ? ` (Spaces: ${spaceChain().join(' > ')})` : ''}`);
   const recovered = await recoverStaleLooks();
   if (recovered > 0) console.log(`[tryon] Closed ${recovered} unfinished render(s) from a previous run and returned the credits.`);
@@ -63,6 +65,10 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
+
+// Requests report their own errors. This is for background work: log it and keep serving, because
+// Node would otherwise stop the whole API for one forgotten promise.
+process.on('unhandledRejection', (reason) => console.error('[server] Unhandled error in background work:', reason));
 
 main().catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : err);

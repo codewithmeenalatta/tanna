@@ -16,6 +16,9 @@ import { CreditTxn } from '../models/misc';
 import { Order } from '../models/Order';
 import { User } from '../models/User';
 import { renderGarmentPng } from '../services/garmentArt';
+import { sendOrderEmail, sendOtpEmail } from '../services/mailer';
+import { sendOrderConfirmation } from '../services/orderConfirmation';
+import { checkRazorpayKeys } from '../services/payments';
 import { ensureUploadDirs, savePng } from '../services/storage';
 import { TryOnFailure } from '../services/tryon/failures';
 import { HuggingFaceProvider } from '../services/tryon/providers';
@@ -26,8 +29,10 @@ vi.mock('../services/mailer', () => ({
   sendOtpEmail: vi.fn(async (to: string, code: string) => {
     mail.codes.set(to, code);
   }),
+  // Resolves to whether the email went out, like the real one.
   sendOrderEmail: vi.fn(async (order: { number: string; status: string }, event = order.status) => {
     mail.orders.push(`${order.number} ${event}`);
+    return true;
   }),
 }));
 
@@ -410,6 +415,94 @@ describe('bag, checkout and orders', () => {
     expect((await User.findOne({ email }).select('+otp'))?.otp).toBeFalsy(); // used up
     expect(mail.orders).toContain(`${placed.body.data.number} placed`);
     await agent.post(`/api/orders/${placed.body.data.number}/cancel`);
+  });
+
+  it('answers at once when the code email fails, and lets the shopper ask again straight away', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    await User.updateOne({ email }, { $unset: { otp: 1 } });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(sendOtpEmail).mockRejectedValueOnce(new Error('Connection timeout'));
+
+    const failed = await agent.post('/api/orders/cod-code');
+    expect(failed.status).toBe(503);
+    expect(failed.body).toEqual({ success: false, code: 'EMAIL_NOT_SENT', message: 'We could not send the code to your email. Please try again.' });
+    expect(logged).toHaveBeenCalledWith('[mail] Sending failed:', 'Connection timeout');
+    logged.mockRestore();
+    expect((await agent.post('/api/orders/cod-code')).status).toBe(200); // no one-minute wait after a failure
+    // Asking again too soon says a code is already in the inbox, so checkout can open the code box.
+    const again = await agent.post('/api/orders/cod-code');
+    expect(again.status).toBe(429);
+    expect(again.body.code).toBe('CODE_ALREADY_SENT');
+    await agent.delete('/api/cart');
+  });
+
+  it('never claims a code was sent while the first email is still on its way', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    await User.updateOne({ email }, { $unset: { otp: 1 } });
+    let finish = () => {};
+    vi.mocked(sendOtpEmail).mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const first = agent.post('/api/orders/cod-code').then((res) => res);
+    await vi.waitFor(async () => expect((await User.findOne({ email }).select('+otp'))?.otp).toBeTruthy());
+
+    const second = await agent.post('/api/orders/cod-code');
+    expect(second.status).toBe(429);
+    expect(second.body.code).toBeUndefined();
+    finish();
+    expect((await first).status).toBe(200);
+    await agent.delete('/api/cart');
+  });
+
+  it('says so at sign-up when the code email could not be sent', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(sendOtpEmail).mockRejectedValueOnce(new Error('Connection timeout'));
+    const res = await request(app).post('/api/auth/register').send({ name: 'Mira Sen', email: 'mira@example.test', password: 'Shopping2026' });
+    logged.mockRestore();
+    expect(res.status).toBe(201);
+    expect(res.body.data.codeSent).toBe(false);
+    expect(res.body.message).toMatch(/could not send/);
+  });
+
+  it('places the order without waiting for the confirmation email', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const addressId = (await agent.get('/api/auth/me')).body.data.addresses[0]._id;
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const code = await codCode(agent, email);
+    vi.mocked(sendOrderEmail).mockImplementationOnce(() => new Promise(() => undefined)); // a mail server that never answers
+
+    const placed = await agent.post('/api/orders').send({ addressId, paymentMethod: 'cod', codCode: code }).timeout(5_000);
+    expect(placed.status).toBe(201);
+    await agent.post(`/api/orders/${placed.body.data.number}/cancel`);
+  });
+
+  it('confirms a cash on delivery order by email once, and frees the flag when the email fails', async () => {
+    const email = 'aanya@example.test';
+    const agent = await signIn(email, 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const addressId = (await agent.get('/api/auth/me')).body.data.addresses[0]._id;
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const placed = await agent.post('/api/orders').send({ addressId, paymentMethod: 'cod', codCode: await codCode(agent, email) });
+    const { _id, number } = placed.body.data;
+    const sent = () => mail.orders.filter((m) => m === `${number} placed`);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect((await Order.findById(_id))?.confirmationEmailSent).toBe(true);
+    await Promise.all([sendOrderConfirmation(_id), sendOrderConfirmation(_id)]);
+    expect(sent()).toHaveLength(1);
+
+    await Order.updateOne({ _id }, { $set: { confirmationEmailSent: false } });
+    vi.mocked(sendOrderEmail).mockResolvedValueOnce(false);
+    await sendOrderConfirmation(_id);
+    expect((await Order.findById(_id))?.confirmationEmailSent).toBe(false);
+    await agent.post(`/api/orders/${number}/cancel`);
+    await sendOrderConfirmation(_id); // too late: a cancelled order is not confirmed
+    expect(sent()).toHaveLength(1);
   });
 
   it('refuses to oversell the last piece', async () => {
@@ -931,13 +1024,18 @@ describe('online payments (Razorpay test mode)', () => {
     expect((await agent.get(`/api/orders/${number}`)).body.data).toMatchObject({ status: 'placed', payment: { status: 'pending' } });
     expect((await agent.post(`/api/orders/${number}/pay`)).body.data.razorpayOrderId).toBe(checkout.razorpayOrderId);
 
+    // The first confirmation email fails, so the webhook that arrives next sends it instead.
+    vi.mocked(sendOrderEmail).mockResolvedValueOnce(false);
     const verified = await agent.post('/api/payments/verify').send({ ...proof, razorpay_signature: sign(`${checkout.razorpayOrderId}|${paymentId}`, keys.keySecret) });
     expect(verified.status).toBe(200);
     expect(verified.body.data.order).toMatchObject({ status: 'confirmed', payment: { status: 'paid', reference: paymentId } });
-    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} placed`]); // the confirmation goes out once paid
-    // The webhook for the same payment arrives too; the order is confirmed once.
+    await vi.waitFor(async () => expect((await Order.findOne({ number }))?.confirmationEmailSent).toBe(false));
+    expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([]);
+    // The webhook for the same payment arrives, more than once; the order is confirmed and emailed once.
     const event = captured(checkout.razorpayOrderId, paymentId);
-    expect((await webhook(event, sign(event, keys.webhookSecret))).status).toBe(200);
+    const deliveries = await Promise.all([1, 2, 3].map(() => webhook(event, sign(event, keys.webhookSecret))));
+    expect(deliveries.map((r) => r.status)).toEqual([200, 200, 200]);
+    await vi.waitFor(() => expect(mail.orders.filter((m) => m.startsWith(number))).toEqual([`${number} placed`]));
     const order = await Order.findOne({ number }).lean();
     expect(order?.timeline.filter((e) => e.status === 'confirmed')).toHaveLength(1);
     expect((await agent.post(`/api/orders/${number}/pay`)).status).toBe(400);
@@ -949,6 +1047,59 @@ describe('online payments (Razorpay test mode)', () => {
     expect(pdf.headers['content-disposition']).toContain(`Taana-invoice-${number}.pdf`);
     expect(Buffer.from(pdf.body).subarray(0, 5).toString()).toBe('%PDF-');
     expect((await invoice(await signIn('kabir@example.test', 'Shopping2026'))).status).toBe(404);
+  });
+
+  it('answers with a readable JSON error, logs why, and undoes the order when Razorpay refuses or never answers', async () => {
+    const agent = await signIn('aanya@example.test', 'Shopping2026');
+    const midi = await Dress.findOne({ slug: 'test-midi' });
+    const addressId = (await agent.get('/api/auth/me')).body.data.addresses[0]._id;
+    const stock = async () => (await Dress.findById(midi?._id))!.sizes.find((s) => s.size === 'M')!.stock;
+    await agent.delete('/api/cart');
+    await agent.post('/api/cart/items').send({ dressId: String(midi?._id), size: 'M', qty: 1 });
+    const before = { stock: await stock(), orders: await Order.countDocuments() };
+    const pay = () => agent.post('/api/orders').send({ addressId, paymentMethod: 'upi', idempotencyKey: 'a3c1f0de-5b7a-4c1e-9d55-2f6f0c9b1a77' });
+
+    const refusal = (status: number, description: string) => async () => Response.json({ error: { code: 'BAD_REQUEST_ERROR', description } }, { status });
+    const failures: [string, () => Promise<Response>, string, RegExp][] = [
+      ['wrong keys', refusal(401, 'Authentication failed'), 'PAYMENT_KEYS_REJECTED', /HTTP 401, BAD_REQUEST_ERROR.*Authentication failed.*RAZORPAY_KEY_ID/],
+      ['amount over the limit', refusal(400, 'Amount exceeds maximum amount allowed.'), 'PAYMENT_REFUSED', /HTTP 400, BAD_REQUEST_ERROR.*Amount exceeds maximum/],
+      ['an HTML error page', async () => new Response('<html>Bad gateway</html>', { status: 502 }), 'PAYMENT_REFUSED', /HTTP 502/],
+      ['no order id', async () => Response.json({}), 'PAYMENT_REFUSED', /HTTP 200/],
+      ['no answer', async () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 'PAYMENT_TIMEOUT', /within 10 seconds/],
+      ['no connection', async () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.razorpay.com') })), 'PAYMENT_UNREACHABLE', /ENOTFOUND/],
+    ];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const [name, answer, code, reason] of failures) {
+      logged.mockClear();
+      razorpay.mockImplementationOnce(answer);
+      const res = await pay();
+      expect(res.status, name).toBe(503);
+      expect(res.body, name).toEqual({ success: false, code, message: expect.stringContaining('nothing was charged') });
+      const log = logged.mock.calls.flat().join(' ');
+      expect(log, name).toMatch(reason);
+      expect(log, name).not.toContain(keys.keySecret);
+      expect({ stock: await stock(), orders: await Order.countDocuments() }, name).toEqual(before);
+      expect((await agent.get('/api/cart')).body.data.items, name).toHaveLength(1);
+    }
+    logged.mockRestore();
+
+    // The same checkout goes through once Razorpay answers again.
+    const placed = await pay();
+    expect(placed.status).toBe(201);
+    expect(placed.body.data.checkout.keyId).toBe(keys.keyId);
+  });
+
+  it('checks the keys at start-up and logs the verdict without the secret', async () => {
+    const lines: string[] = [];
+    const spies = (['log', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation((...args) => void lines.push(args.join(' '))));
+    razorpay.mockImplementationOnce(async () => Response.json({ entity: 'collection', count: 0, items: [] }));
+    await checkRazorpayKeys();
+    razorpay.mockImplementationOnce(async () => Response.json({ error: { code: 'BAD_REQUEST_ERROR', description: 'Authentication failed' } }, { status: 401 }));
+    await checkRazorpayKeys();
+    spies.forEach((s) => s.mockRestore());
+    expect(lines[0]).toBe('[payments] Razorpay accepted the test keys.');
+    expect(lines[1]).toMatch(/HTTP 401, BAD_REQUEST_ERROR.*Authentication failed/);
+    expect(lines.join(' ')).not.toContain(keys.keySecret);
   });
 
   it('starts a paid plan only after Razorpay confirms the payment', async () => {

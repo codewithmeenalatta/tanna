@@ -24,6 +24,8 @@ services:
         generateValue: true
       - key: HF_SPACE
         value: yisol/IDM-VTON
+      # Email goes through Brevo's HTTPS API (BREVO_API_KEY below), because Render's free plan blocks
+      # the SMTP ports. These two only matter on a paid plan without a Brevo key.
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
@@ -33,6 +35,12 @@ services:
         sync: false
       - key: CLIENT_URL # the Vercel storefront URL, e.g. https://your-app.vercel.app
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL # an address verified in Brevo > Senders
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: Taana
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS

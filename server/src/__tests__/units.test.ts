@@ -190,7 +190,7 @@ describe('order emails and setup line', () => {
 
   it('describes the setup without printing any key', () => {
     const line = setupSummary('huggingface');
-    expect(line).toMatch(/^\[setup\] Email codes: .+ \| Razorpay: .+ \| Try-on: huggingface/);
+    expect(line).toMatch(/^\[setup\] Email: .+ \| Razorpay: .+ \| Try-on: huggingface/);
     expect(line).not.toMatch(/rzp_|hf_[A-Za-z0-9]{6}/);
   });
 });

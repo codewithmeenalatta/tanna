@@ -37,6 +37,8 @@ export interface IOtp {
   expiresAt: Date;
   attempts: number;
   sentAt: Date;
+  /** Set once the email service accepted the email; until then nobody is told that a code was sent. */
+  delivered: boolean;
 }
 
 export interface IUser {
@@ -112,6 +114,7 @@ const userSchema = new Schema<IUser>(
           expiresAt: { type: Date, required: true },
           attempts: { type: Number, default: 0 },
           sentAt: { type: Date, required: true },
+          delivered: { type: Boolean, default: false },
         },
         { _id: false },
       ),

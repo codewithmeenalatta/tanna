@@ -44,8 +44,8 @@ is a stock photo from the catalogue.
 - **Emailed one-time codes and branded HTML email.** Sign-up, password reset and every cash on
   delivery order need a 6-digit code: stored only as a hash, with an expiry, 5 attempts and a resend
   cooldown. Order emails (placed, each status change, cancelled) are mobile-friendly HTML with a
-  plain-text copy, sent through any SMTP service such as Gmail. Without SMTP, development prints
-  codes in the console.
+  plain-text copy, sent through Brevo's HTTPS API or any SMTP service such as Gmail. Without either,
+  development prints codes in the console.
 - **Order tracking like a courier's.** Every step stores its exact time, place and note. Orders get
   a ship-by date (2 PM India-time cutoff), a delivery date from the PIN-code distance to the
   warehouse, and a courier tracking ID once confirmed. The shopper's page updates when they come
@@ -72,7 +72,7 @@ flowchart LR
   API["API<br/>Express 5, TypeScript, Zod"]
   DB[("MongoDB Atlas")]
   Pay["Razorpay"]
-  Mail["Nodemailer<br/>SMTP"]
+  Mail["Brevo HTTPS API<br/>or SMTP (Nodemailer)"]
   AI["Hugging Face Spaces<br/>IDM-VTON and backups"]
   Paid["FASHN / Replicate<br/>optional"]
 
@@ -99,7 +99,7 @@ flowchart LR
 | --- | --- |
 | Storefront | React 19, React Router, Vite, Tailwind CSS v4, i18next, MediaPipe Tasks, Recharts, lucide icons |
 | API | Node.js 20, Express 5, TypeScript, Mongoose 8, Zod, Helmet, express-rate-limit, sharp, pdfkit, Nodemailer, @gradio/client |
-| Data and services | MongoDB Atlas, Razorpay, Hugging Face Spaces (or FASHN / Replicate), any SMTP service |
+| Data and services | MongoDB Atlas, Razorpay, Hugging Face Spaces (or FASHN / Replicate), Brevo or any SMTP service |
 | Tests | Vitest, Supertest and an in-memory MongoDB for the API; Node's test runner for the client |
 
 ```
@@ -169,10 +169,11 @@ You need **Node.js 20.19 or newer** and a MongoDB Atlas database (the free tier 
 
 Open http://localhost:5173. The live camera needs `localhost` or `https://`.
 
-When the API starts it prints one line saying what is switched on, without printing any key:
+When the API starts it says what is switched on, and whether Razorpay accepts the keys, without printing any key:
 
 ```
-[setup] Email codes: SMTP (smtp.gmail.com:587) | Razorpay: test keys + webhook | Try-on: huggingface (HF token set)
+[setup] Email: Brevo HTTPS API (sender: orders@your-shop.in) | Razorpay: test keys + webhook | Try-on: huggingface (HF token set)
+[payments] Razorpay accepted the test keys.
 ```
 
 **Demo logins** for your local copy only, created by `npm run seed`. They are switched off on the
@@ -196,7 +197,8 @@ Admin > Customers.
 | `JWT_EXPIRES_IN`, `COOKIE_SAMESITE` | No | Session length (`7d`); `none` when storefront and API are on different sites |
 | `PORT`, `NODE_ENV`, `CLIENT_URL` | No | API port (5000), `production` when live, the storefront's address (used in email links) |
 | `DNS_SERVERS` | No | DNS for `mongodb+srv` lookups (default 8.8.8.8, 1.1.1.1) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | For real email | Codes and order emails; required in production |
+| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | For real email | Codes and order emails over HTTPS; used first when set. The sender must be verified in Brevo; the name defaults to Taana |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Or this | The same emails over SMTP, for local use and hosts that allow it. Production needs one of the two |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | For online payments | Razorpay keys (`rzp_test_` while testing) |
 | `RAZORPAY_WEBHOOK_SECRET` | Recommended | Confirms payments when the shopper closes the tab |
 | `HF_TOKEN`, `HF_SPACE`, `HF_BACKUP_SPACES` | For AI try-on | Hugging Face token, main Space and backups |
@@ -233,22 +235,23 @@ cd server; npm test
 GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the server's typecheck, build and tests and
 the client's tests and build on every push and pull request to `main`, with no secrets.
 
-63 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
+78 tests run against an in-memory MongoDB (the first run downloads it), with email and payment
 providers stubbed so no real key is ever used:
 
-- **API (35):** auth and email codes, password-change sign-out, cross-site write refusal, the
+- **API (42):** auth and email codes, password-change sign-out, cross-site write refusal, the
   partitioned session cookie,
   verified-only routes, catalogue and bag, checkout pricing from the catalogue only, idempotent
-  retries, the last piece sold once, cash on delivery codes (expiry, attempts, resend wait), Razorpay signatures
-  (valid, forged, wrong payment) and webhooks, invoices, the tracking timeline with exact times and
+  retries, the last piece sold once, cash on delivery codes (expiry, attempts, resend wait, a failed
+  email), one confirmation email per order that never holds the order up, Razorpay signatures
+  (valid, forged, wrong payment), refusals and timeouts, and webhooks, invoices, the tracking timeline with exact times and
   places, admin analytics (admin-only, revenue without cancelled orders, IST daily series) and the
   CSV export, health check, background AI try-ons (failure reasons, credit refunds, half-photo
   extension) and engine fallback when a key is missing.
-- **Units (28):** try-on fit maths, failure classification, catalogue classification, GST maths,
-  size finder, email content, ship-date cutoff, CSV escaping and formula safety, the setup line
+- **Units (36):** try-on fit maths, failure classification, catalogue classification, GST maths,
+  size finder, email content, sending over Brevo or SMTP with time limits, ship-date cutoff, CSV escaping and formula safety, the setup line
   never printing a key, restoring catalogue photos and try-on layers on a fresh disk.
 
-The client has photo-framing and signed-out-session tests (`cd client; npm test`). `npm run typecheck` and `npm run build`
+The client has photo-framing, signed-out-session and error-message tests (`cd client; npm test`). `npm run typecheck` and `npm run build`
 in `server/`, and `npm run build` in `client/`, must pass before a commit.
 
 ## Deployment
@@ -262,6 +265,14 @@ Vercel for the storefront and Render for the API.
   `npm start`, and set the health check path to `/api/health`. Render's disk is wiped on each
   deploy and restart. The API downloads the catalogue photos again when it starts, but shoppers'
   photos and admin uploads need a disk: attach one and point `UPLOAD_DIR` at it.
+- **Email on Render:** the free plan [blocks outgoing SMTP](https://render.com/docs/outbound-connections)
+  (ports 25, 465 and 587), so Gmail SMTP times out there. Use Brevo's HTTPS API instead: create a key
+  in [Brevo](https://app.brevo.com) (Settings > SMTP & API > API keys; "Transactional email" is the
+  only permission it needs), verify the address you send from under Senders, and set `BREVO_API_KEY`,
+  `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` in the service's Environment tab. Render does not add new `sync: false` keys to a service that already exists, so type them in
+  yourself. Two things to know: Brevo sends for a free address such as `@gmail.com` from its own
+  `@brevosend.com` domain, so use your own domain when you have one; and if codes stop with
+  `Brevo refused the email (HTTP 401)`, allow the server under Settings > Security > Authorized IPs.
 - **Vercel** (Root Directory `client`): set `VITE_API_URL=https://your-api.onrender.com/api`.
   `client/vercel.json` sends every path to `index.html`, so a refresh on `/studio` works.
 - **Split domains:** set `COOKIE_SAMESITE=none` and `CLIENT_URL` to the storefront's address.
@@ -316,8 +327,25 @@ editor. AI providers bill per render, so check their pricing first.
   (5 minutes, 5 tries), so a stolen session cannot send cash on delivery orders anywhere.
 - **Order emails:** "Order placed successfully" with items, total, payment method, ship-by and
   delivery dates and address; each status update with its time, place, tracking ID and expected
-  delivery; cancellations with the reason and any refund. A failed email never fails the order.
-- **Razorpay:** without keys, development and tests simulate UPI/card payments and paid plans.
+  delivery; cancellations with the reason and any refund. They are sent in the background, so a slow
+  or failed email never holds up or fails the order. "Order placed" goes out once, when a cash on
+  delivery order is placed or an online payment is verified: `confirmationEmailSent` on the order is
+  claimed before sending, so the checkout page and the webhook cannot both send it, and it is freed
+  again if the email fails, so the later of the two tries once more.
+- **Time limits:** an email gets 10 seconds and so does Razorpay. A code that could not be sent answers
+  503 (`EMAIL_NOT_SENT`) and can be asked for again without the one-minute wait. Checkout opens the
+  code box only after the email service accepted the email.
+- **Razorpay:** without keys, development and tests simulate UPI/card payments and paid plans. When
+  a payment cannot be opened, the order is undone, the bag and stock go back, and the answer is a 503
+  with a plain message and a `code`. Razorpay's own status, error code and reason are in the API log
+  on a `[payments]` line.
+
+  | `code` | What happened |
+  | --- | --- |
+  | `PAYMENT_KEYS_REJECTED` | `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are wrong or from different pairs |
+  | `PAYMENT_REFUSED` | Razorpay refused this payment, for example over the account's limit |
+  | `PAYMENT_TIMEOUT` | No answer within 10 seconds |
+  | `PAYMENT_UNREACHABLE` | No connection to Razorpay |
 
 ### GST invoices
 

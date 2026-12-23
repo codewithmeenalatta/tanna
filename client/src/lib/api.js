@@ -44,8 +44,14 @@ export function errorMessage(err, fallback = 'Something went wrong. Please try a
   return fallback;
 }
 
+/** The API's fixed name for a problem (CODE_ALREADY_SENT, PAYMENT_TIMEOUT...), or '' when it gave none. */
+export function errorCode(err) {
+  return err?.response?.data?.code ?? '';
+}
+
+/** The API's { field: message } errors as { field: [message] }, the shape the forms read. */
 export function fieldErrors(err) {
-  return err?.response?.data?.errors ?? {};
+  return Object.fromEntries(Object.entries(err?.response?.data?.errors ?? {}).map(([field, message]) => [field, [message].flat()]));
 }
 
 /** Upload URLs are relative (/uploads/...); prefix the API origin when the API lives elsewhere. */

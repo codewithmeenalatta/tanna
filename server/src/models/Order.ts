@@ -47,6 +47,8 @@ export interface IOrder {
   /** The courier and its tracking (AWB) number, both set once the order is confirmed. */
   courierName: string;
   trackingNumber: string;
+  /** Claimed before the confirmation email goes out, so it is sent once (services/orderConfirmation.ts). */
+  confirmationEmailSent: boolean;
   /** Sent by the checkout page, once per checkout attempt, so a retried request returns the same order. */
   idempotencyKey?: string;
   createdAt: Date;
@@ -108,6 +110,7 @@ const orderSchema = new Schema<IOrder>(
     estimatedShipDate: Date,
     courierName: { type: String, default: '' },
     trackingNumber: { type: String, default: '' },
+    confirmationEmailSent: { type: Boolean, default: false },
     idempotencyKey: { type: String, unique: true, sparse: true },
   },
   { timestamps: true },

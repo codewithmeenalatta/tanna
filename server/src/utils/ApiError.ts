@@ -2,12 +2,15 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly errors?: Record<string, string>;
+  /** A fixed name for the problem, for code that has to tell failures apart (the message is for people). */
+  readonly code?: string;
 
-  constructor(status: number, message: string, errors?: Record<string, string>) {
+  constructor(status: number, message: string, errors?: Record<string, string>, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.errors = errors;
+    this.code = code;
   }
 
   static badRequest(message: string, errors?: Record<string, string>): ApiError {

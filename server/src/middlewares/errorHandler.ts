@@ -22,7 +22,12 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next
   if (res.headersSent) return;
 
   if (err instanceof ApiError) {
-    res.status(err.status).json({ success: false, message: err.message, ...(err.errors ? { errors: err.errors } : {}) });
+    res.status(err.status).json({
+      success: false,
+      ...(err.code ? { code: err.code } : {}),
+      message: err.message,
+      ...(err.errors ? { errors: err.errors } : {}),
+    });
     return;
   }
   if (err instanceof ZodError) {

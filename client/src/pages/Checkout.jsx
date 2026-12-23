@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { Banknote, CreditCard, Smartphone } from 'lucide-react';
@@ -7,7 +7,7 @@ import { EmptyState, Field, Modal, PageHeader, RowsSkeleton } from '../component
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
-import { assetUrl, errorMessage, fieldErrors, post } from '../lib/api';
+import { assetUrl, errorCode, errorMessage, fieldErrors, post } from '../lib/api';
 import { formatINR } from '../lib/format';
 import { payOnline } from '../lib/razorpay';
 import { useTitle } from '../lib/useApi';
@@ -32,12 +32,18 @@ export default function Checkout() {
   const [addressId, setAddressId] = useState(() => (addresses.find((a) => a.isDefault) ?? addresses[0])?._id ?? 'new');
   const [newAddress, setNewAddress] = useState(null);
   const [method, setMethod] = useState('cod');
-  const [busy, setBusy] = useState(false);
+  // What the page is waiting for: '' | 'code' (the email) | 'order'. The ref also stops a second
+  // click that lands before the buttons are drawn disabled.
+  const [busy, setBusy] = useState('');
+  const running = useRef(false);
+  // Why the last try failed, and the address it used, for the "Try again" button.
+  const [problem, setProblem] = useState(null);
   // One key per checkout attempt: a retried request gets the same order back instead of a second one.
   // randomUUID exists only on HTTPS and localhost; without it the server's bag lock still stops doubles.
   const [idempotencyKey] = useState(() => globalThis.crypto?.randomUUID?.());
   const [errors, setErrors] = useState({});
   // Cash on delivery waits for the code emailed to the shopper: { address } while that dialog is open.
+  // It opens only once the server says the email went out.
   const [cod, setCod] = useState(null);
   const [code, setCode] = useState('');
   const [codError, setCodError] = useState('');
@@ -73,11 +79,56 @@ export default function Checkout() {
     );
   }
 
-  const sendCodCode = async () => {
+  // The API gives an email 10 seconds. Allow a minute more in case it has to wake up first, then stop
+  // waiting, so no button stays on "Sending".
+  const requestCode = () => post('/orders/cod-code', undefined, { timeout: 75_000 });
+
+  /** Runs one checkout step at a time; clicks during it are ignored. */
+  const once = async (step, action) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(step);
+    setProblem(null);
+    setErrors({});
+    setCodError('');
+    try {
+      await action();
+    } finally {
+      running.current = false;
+      setBusy('');
+    }
+  };
+
+  const placeOrder = (typed) => {
+    const address = typed ?? newAddress;
+    if (addressId === 'new' && !address) {
+      toast.error(t('checkout.chooseAddress'));
+      return undefined;
+    }
+    return method === 'cod' ? askForCode(address) : submitOrder(address);
+  };
+
+  const askForCode = (address) =>
+    once('code', async () => {
+      try {
+        await requestCode();
+      } catch (err) {
+        // A working code from less than a minute ago is as good as a new one.
+        if (errorCode(err) !== 'CODE_ALREADY_SENT') {
+          setProblem({ message: errorMessage(err), address });
+          return;
+        }
+      }
+      setCode('');
+      setCod({ address });
+    });
+
+  const resendCode = async () => {
     setSending(true);
     setCodError('');
     try {
-      await post('/orders/cod-code');
+      await requestCode();
+      setCode('');
       toast.success(t('verify.sent', { email: user?.email }));
     } catch (err) {
       setCodError(errorMessage(err));
@@ -86,25 +137,9 @@ export default function Checkout() {
     }
   };
 
-  const placeOrder = async (typed) => {
-    const address = typed ?? newAddress;
-    if (addressId === 'new' && !address) {
-      toast.error(t('checkout.chooseAddress'));
-      return;
-    }
-    if (method === 'cod') {
-      setCod({ address });
-      setCode('');
-      sendCodCode();
-      return;
-    }
-    submitOrder(address);
-  };
+  const submitOrder = (address, codCode) => once('order', () => createOrder(address, codCode));
 
-  const submitOrder = async (address, codCode) => {
-    setBusy(true);
-    setErrors({});
-    setCodError('');
+  const createOrder = async (address, codCode) => {
     try {
       const where = addressId === 'new' ? { address } : { addressId };
       const body = { ...where, paymentMethod: method, idempotencyKey, ...(codCode ? { codCode } : {}) };
@@ -129,11 +164,25 @@ export default function Checkout() {
       setCod(null);
       // Address field errors come back as address.fullName etc.
       setErrors(Object.fromEntries(Object.entries(fe).map(([k, v]) => [k.replace(/^address\./, ''), v])));
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(false);
+      // Sending the same address again would fail the same way, so those are fixed in the form instead.
+      setProblem({ message: errorMessage(err), address, fixForm: Object.keys(fe).length > 0 });
     }
   };
+
+  const placeLabel =
+    busy === 'code' ? t('checkout.sendingCode') : busy ? t('checkout.placing') : t('checkout.place', { total: formatINR(cart.total) });
+
+  // Shown beside the order button, wherever that is.
+  const notice = problem ? (
+    <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-sindoor-tint px-4 py-3 text-sm text-sindoor">
+      <p className="flex-1 basis-52">{problem.message}</p>
+      {problem.fixForm ? null : (
+        <button type="button" className="link min-h-11 font-medium" onClick={() => placeOrder(problem.address)}>
+          {t('common.retry')}
+        </button>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
@@ -175,13 +224,14 @@ export default function Checkout() {
                   idPrefix="checkout"
                   initial={{ fullName: user?.name ?? '', phone: user?.phone ?? '', isDefault: addresses.length === 0 }}
                   errors={errors}
-                  busy={busy}
-                  submitLabel={busy ? t('checkout.placing') : t('checkout.place', { total: formatINR(cart.total) })}
+                  busy={Boolean(busy)}
+                  submitLabel={placeLabel}
                   onSubmit={(form) => {
                     setNewAddress(form);
                     placeOrder(form);
                   }}
                 />
+                {notice}
               </div>
             ) : null}
           </section>
@@ -196,7 +246,17 @@ export default function Checkout() {
                   key={id}
                   className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${method === id ? 'border-jade bg-jade-tint/50' : 'border-line hover:border-ink/40'}`}
                 >
-                  <input type="radio" name="payment" className="mt-1 size-4 accent-jade" checked={method === id} onChange={() => setMethod(id)} />
+                  <input
+                    type="radio"
+                    name="payment"
+                    className="mt-1 size-4 accent-jade"
+                    checked={method === id}
+                    disabled={Boolean(busy)}
+                    onChange={() => {
+                      setMethod(id);
+                      setProblem(null);
+                    }}
+                  />
                   <Icon className="mt-0.5 size-5 text-taupe" aria-hidden />
                   <span>
                     <span className="block text-[15px] font-medium">{t(`checkout.${id}`)}</span>
@@ -225,9 +285,12 @@ export default function Checkout() {
               ))}
             </ul>
             {addressId !== 'new' ? (
-              <button type="button" className="btn btn-primary mt-6 w-full" disabled={busy} onClick={() => placeOrder()}>
-                {busy ? t('checkout.placing') : t('checkout.place', { total: formatINR(cart.total) })}
-              </button>
+              <>
+                {notice}
+                <button type="button" className="btn btn-primary mt-6 w-full" disabled={Boolean(busy)} onClick={() => placeOrder()}>
+                  {placeLabel}
+                </button>
+              </>
             ) : (
               <p className="mt-6 text-sm text-taupe">{t('checkout.chooseAddress')}</p>
             )}
@@ -253,13 +316,13 @@ export default function Checkout() {
           <Field id="cod-code" label={t('verify.code')} hint={t('checkout.codCodeHint')}>
             <CodeInput id="cod-code" value={code} onChange={setCode} />
           </Field>
-          <button type="submit" className="btn btn-primary w-full" disabled={busy || code.length !== 6}>
+          <button type="submit" className="btn btn-primary w-full" disabled={Boolean(busy) || code.length !== 6}>
             {busy ? t('checkout.placing') : t('checkout.codConfirm', { total: formatINR(cart.total) })}
           </button>
         </form>
         <p className="mt-4 text-[15px] text-taupe">
           {t('verify.noCode')}{' '}
-          <button type="button" className="link min-h-11 text-ink" onClick={sendCodCode} disabled={sending}>
+          <button type="button" className="link min-h-11 text-ink" onClick={resendCode} disabled={sending || Boolean(busy)}>
             {sending ? t('verify.sending') : t('verify.resend')}
           </button>
         </p>

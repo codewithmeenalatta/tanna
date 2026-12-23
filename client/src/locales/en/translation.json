@@ -307,6 +307,7 @@
     "testBanner": "This store runs in test mode. Orders are real in the app, but no payment is taken.",
     "place": "Place order for {{total}}",
     "placing": "Placing your order…",
+    "sendingCode": "Sending your code…",
     "items": "Items",
     "chooseAddress": "Choose or add a delivery address.",
     "emptyBag": "Your bag is empty, so there's nothing to check out.",
@@ -354,6 +355,7 @@
   "verify": {
     "title": "Confirm your email",
     "body": "We sent a 6-digit code to {{email}}. Enter it to open orders and photo try-ons.",
+    "bodyNotSent": "We could not send a code to {{email}} yet. Ask for a new one below to open orders and photo try-ons.",
     "code": "6-digit code",
     "codeHint": "It works for 10 minutes. Check your spam folder if it is not in your inbox.",
     "submit": "Confirm email",

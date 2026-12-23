@@ -3,18 +3,69 @@ import { env } from '../config/env';
 import type { IOrder } from '../models/Order';
 import { User, type OtpPurpose } from '../models/User';
 import { ApiError } from '../utils/ApiError';
-import { day, dayTime } from '../utils/text';
+import { day, dayTime, reasonOf } from '../utils/text';
 
-const transport = env.smtp.host
-  ? nodemailer.createTransport({
-      host: env.smtp.host,
-      port: env.smtp.port,
-      secure: env.smtp.port === 465,
-      auth: env.smtp.user ? { user: env.smtp.user, pass: env.smtp.pass } : undefined,
+/* -------------------------------- Sending -------------------------------- */
+
+interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** Splits "Name <address>" into its parts. `name` wins over the one in the address; without either it is Taana. */
+function mailbox(value: string, name = ''): { name: string; email: string } {
+  const match = /^(.*)<([^<>]+)>$/.exec(value.trim());
+  return { name: name || match?.[1]?.replace(/"/g, '').trim() || 'Taana', email: (match?.[2] ?? value).trim() };
+}
+
+/** Sends over HTTPS (port 443), which works where the SMTP ports are blocked. */
+async function sendViaBrevo(mail: Mail): Promise<void> {
+  if (!env.brevo.sender) throw new Error('Brevo needs a sender: set BREVO_SENDER_EMAIL to an address verified in Brevo.');
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': env.brevo.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ sender: mailbox(env.brevo.sender, env.brevo.senderName), to: [{ email: mail.to }], subject: mail.subject, htmlContent: mail.html, textContent: mail.text }),
+    signal: AbortSignal.timeout(env.mail.timeoutMs),
+  }).catch((err: unknown) => {
+    throw new Error(`Brevo did not answer: ${reasonOf(err)}`);
+  });
+  if (res.ok) return;
+  const answer = await res.text().catch(() => '');
+  throw new Error(`Brevo refused the email (HTTP ${res.status}): ${answer.slice(0, 300) || 'no reason given'}`);
+}
+
+async function sendViaSmtp(mail: Mail): Promise<void> {
+  const { host, port, user, pass, from } = env.smtp;
+  const { timeoutMs } = env.mail;
+  const sending = nodemailer
+    .createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: user ? { user, pass } : undefined,
+      dnsTimeout: timeoutMs,
+      connectionTimeout: timeoutMs,
+      greetingTimeout: timeoutMs,
+      socketTimeout: timeoutMs,
     })
-  : null;
+    .sendMail({ ...mail, from: { name: mailbox(from).name, address: from ? mailbox(from).email : user || `no-reply@${host}` } });
+  // Each limit above covers one step; this one covers the whole conversation with the server.
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${host}:${port} took longer than ${timeoutMs / 1000} seconds`)), timeoutMs);
+  });
+  await Promise.race([sending, deadline]).finally(() => clearTimeout(timer));
+}
 
-const from = () => `"Taana" <${env.smtp.user || `no-reply@${env.smtp.host}`}>`;
+/** Sends one email, or returns false when no email service is set up. Throws when the service fails. */
+async function deliver(mail: Mail): Promise<boolean> {
+  if (env.brevo.apiKey) await sendViaBrevo(mail);
+  else if (env.smtp.host) await sendViaSmtp(mail);
+  else return false;
+  return true;
+}
 
 /* ----------------------------- Branded HTML ----------------------------- */
 
@@ -72,14 +123,11 @@ export function otpEmail(code: string, purpose: OtpPurpose, minutes: number): { 
   return { subject: SUBJECTS[purpose], text, html };
 }
 
-/** Emails a 6-digit code. Without SMTP, development prints it to the console; production refuses. */
+/** Emails a 6-digit code. Without an email service, development prints it to the console; production refuses. */
 export async function sendOtpEmail(to: string, code: string, purpose: OtpPurpose, minutes = 10): Promise<void> {
-  if (transport) {
-    await transport.sendMail({ from: from(), to, ...otpEmail(code, purpose, minutes) });
-    return;
-  }
+  if (await deliver({ to, ...otpEmail(code, purpose, minutes) })) return;
   if (env.isProduction) throw new ApiError(503, 'Email is not set up on this server yet, so no code could be sent.');
-  console.log(`\n[mail] ${SUBJECTS[purpose]} for ${to}: ${code}  (SMTP is not set, so the code is shown here)\n`);
+  console.log(`\n[mail] ${SUBJECTS[purpose]} for ${to}: ${code}  (no email service is set, so the code is shown here)\n`);
 }
 
 /* ------------------------------ Order emails ------------------------------ */
@@ -185,18 +233,20 @@ export function orderEmail(order: EmailedOrder, name: string, event: IOrder['sta
   return { subject: news.subject.replace('{n}', order.number), text, html };
 }
 
-/** Emails the shopper about an order (see orderEmail). Never throws: a lost email must not fail the order. */
-export async function sendOrderEmail(order: IOrder, event: IOrder['status'] = order.status): Promise<void> {
+/**
+ * Emails the shopper about an order (see orderEmail) and says whether it went out. Requests do not
+ * wait for it, and it never throws: a slow or lost email must not hold up or fail the order.
+ */
+export async function sendOrderEmail(order: IOrder, event: IOrder['status'] = order.status): Promise<boolean> {
   try {
     const user = await User.findById(order.user, 'email name').lean();
-    if (!user) return;
+    if (!user) return false;
     const mail = orderEmail(order, user.name, event);
-    if (!transport) {
-      if (!env.isProduction && !env.isTest) console.log(`[mail] "${mail.subject}" for ${user.email} (SMTP is not set, so it was not sent)`);
-      return;
-    }
-    await transport.sendMail({ from: from(), to: user.email, ...mail });
+    const sent = await deliver({ to: user.email, ...mail });
+    if (!sent && !env.isProduction && !env.isTest) console.log(`[mail] "${mail.subject}" for ${user.email} (no email service is set, so it was not sent)`);
+    return sent;
   } catch (err) {
-    console.warn(`[mail] Email for order ${order.number} failed:`, err instanceof Error ? err.message : err);
+    console.warn(`[mail] Email for order ${order.number} failed:`, reasonOf(err));
+    return false;
   }
 }

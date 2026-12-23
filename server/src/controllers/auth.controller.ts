@@ -26,8 +26,15 @@ export async function register(req: Request, res: Response) {
   });
   setSessionCookie(res, user);
   // The account exists either way; a failed email can be sent again from the verify page.
-  await sendOtp(user, 'verify').catch((err: unknown) => console.error('[auth] Sign-up code not sent:', err instanceof Error ? err.message : err));
-  return created(res, userView(user), 'Your account is ready. Enter the code we emailed you.');
+  const codeSent = await sendOtp(user, 'verify').then(
+    () => true,
+    (err: unknown) => {
+      console.error('[auth] Sign-up code not sent:', err instanceof Error ? err.message : err);
+      return false;
+    },
+  );
+  const next = codeSent ? 'Enter the code we emailed you.' : 'We could not send your code yet, so ask for a new one.';
+  return created(res, { ...userView(user), codeSent }, `Your account is ready. ${next}`);
 }
 
 /** Sends (again) the 6-digit code that confirms the signed-in user's email. */
